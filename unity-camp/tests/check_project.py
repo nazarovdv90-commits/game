@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parents[1]
 script = (root / 'Assets/Scripts/CampPrototype.cs').read_text(encoding='utf-8')
 assert (root / 'Assets/Scenes/Camp.unity').exists()
 assert 'Assets/Scenes/Camp.unity' in (root / 'ProjectSettings/EditorBuildSettings.asset').read_text()
-assert '6000.0.' in (root / 'ProjectSettings/ProjectVersion.txt').read_text()
+assert 'm_EditorVersion: 6000.6.6f1' in (root / 'ProjectSettings/ProjectVersion.txt').read_text()
 assert re.search(r'GridSize\s*=\s*256', script)
 assert re.search(r'CellSize\s*=\s*8f', script)
 assert 'Input.GetMouseButtonDown(1)' in script
