@@ -3,17 +3,16 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Prototype only: primitive placeholder art and approximate gameplay values.
+// Prototype only: procedural character art and approximate gameplay values.
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const int GridSize = 64;
-    const float CellSize = 32f;
-    const float MapSize = GridSize * CellSize; // 2048 metres: minimum fitting a 64-cell zone.
+    const int GridSize = 256;
+    const float CellSize = 8f;
+    const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
     const float TerrainHeight = 260f;
     const float DaySeconds = 90f;
     static readonly int[] ZoneSizes = { 16, 32, 64 };
-    static readonly string[] Presets = { "Смешанный", "Горы", "Холмы", "Равнины", "Плоскогорья", "Низменности", "Овраги", "Озёра и реки" };
     enum ResourceKind { Berries, Wood, Stone, Water }
     sealed class ResourceNode
     {
@@ -30,6 +29,9 @@ public sealed class CampPrototype : MonoBehaviour
         public float Work;
         public bool Returning;
         public Vector3 Home;
+        public Transform LeftArm, RightArm, LeftLeg, RightLeg;
+        public float HeightOffset, Phase;
+        public bool Child;
     }
     readonly List<ResourceNode> nodes = new List<ResourceNode>();
     readonly List<Worker> workers = new List<Worker>();
@@ -40,13 +42,15 @@ public sealed class CampPrototype : MonoBehaviour
     Light sun;
     LineRenderer outline;
     System.Random random;
-    int seed = 28431, preset, zoneIndex = 1, day = 1, health = 3;
+    int seed, zoneIndex = 1, day = 1, health = 3;
     int zoneX, zoneZ;
-    bool selecting, hasZone, paused, finished, success;
+    bool inMenu = true, hasZone, paused, finished, success;
     float dayTime, yaw = 35f, pitch = 55f, distance = 280f;
     Vector3 cameraTarget, camp;
     string message = "Выберите размер зоны и отметьте место на карте.";
-    Material grassMat, rockMat, woodMat, berryMat, waterMat, humanMat, outlineMat;
+    Material grassMat, rockMat, woodMat, berryMat, waterMat, humanMat, skinMat, hairMat, elderHairMat, eyeMat, outlineMat;
+    Mesh foliageMesh, bodyMesh, garmentMesh;
+    GameObject detailedTreePrefab;
     GUIStyle titleStyle, labelStyle, boxStyle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -66,7 +70,8 @@ public sealed class CampPrototype : MonoBehaviour
         sun.type = LightType.Directional; sun.intensity = 1.1f; sun.shadows = LightShadows.Soft; sun.transform.rotation = Quaternion.Euler(47, -30, 0);
         RenderSettings.ambientLight = new Color(.54f, .57f, .52f); RenderSettings.fog = true;
         RenderSettings.fogColor = cam.backgroundColor; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogDensity = .00035f;
-        GenerateWorld();
+        foliageMesh = MakeConeMesh(); bodyMesh = MakeBodyMesh(); garmentMesh = MakeGarmentMesh();
+        detailedTreePrefab = Resources.Load<GameObject>("RealTree/ForestTree");
     }
     Material Mat(Color c)
     {
@@ -79,6 +84,14 @@ public sealed class CampPrototype : MonoBehaviour
         grassMat = Mat(new Color(.35f,.43f,.29f)); rockMat = Mat(new Color(.47f,.47f,.43f));
         woodMat = Mat(new Color(.31f,.24f,.17f)); berryMat = Mat(new Color(.48f,.20f,.16f));
         waterMat = Mat(new Color(.26f,.43f,.46f)); humanMat = Mat(new Color(.57f,.44f,.31f));
+        skinMat = Mat(new Color(.82f,.75f,.65f)); hairMat=Mat(new Color(.14f,.10f,.075f));
+        elderHairMat=Mat(new Color(.52f,.51f,.47f));eyeMat=Mat(new Color(.06f,.04f,.03f));
+        var skin=Resources.Load<Texture2D>("skin");var hide=Resources.Load<Texture2D>("hide");
+        if(skin!=null) {skin.wrapMode=TextureWrapMode.Repeat;skinMat.mainTexture=skin;}
+        if(hide!=null) {hide.wrapMode=TextureWrapMode.Repeat;humanMat.mainTexture=hide;humanMat.color=Color.white;}
+        var bark = Resources.Load<Texture2D>("bark"); var needles = Resources.Load<Texture2D>("foliage");
+        if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; }
+        if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; }
         outlineMat = new Material(Shader.Find("Sprites/Default")); outlineMat.color = new Color(1f,.83f,.39f,1f);
     }
     float Noise(float x, float z, float frequency, float offset)
@@ -89,19 +102,26 @@ public sealed class CampPrototype : MonoBehaviour
     {
         float off = (seed % 100000) * .001f;
         float n = Noise(x,z,.0015f,off), detail = Noise(x,z,.006f,off+23f);
-        float h = .11f + n*.12f + detail*.022f;
-        float ridge = 1f - Mathf.Abs(Noise(x,z,.0011f,off+37f)*2f-1f);
-        if (preset == 0 || preset == 1) h += Mathf.Pow(ridge, 4f) * (preset == 1 ? .43f : .23f);
-        if (preset == 2) h = .11f+n*.20f+detail*.035f;
-        if (preset == 3) h = .12f+n*.025f+detail*.008f;
-        if (preset == 4) h = .10f + Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.42f,.55f,n))*.22f + detail*.012f;
-        if (preset == 5) h = .045f+n*.035f+detail*.009f;
-        if (preset == 6) h = .18f+n*.10f-Mathf.Pow(ridge,12f)*.13f;
-        if (preset == 7) h = .085f+n*.035f+detail*.008f;
+        float u=x/MapSize, v=z/MapSize;
+        // Blend distinct landforms into one continuous world: lowland, plain,
+        // hills, upland plateau, mountains and a meandering ravine.
+        float lowland=.100f + n*.018f;
+        float hills=.13f+n*.12f+detail*.025f;
+        float mountainMask=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.30f,.82f,v)) * Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.12f,.60f,u));
+        float ridge=1f-Mathf.Abs(Noise(x,z,.0015f,off+37f)*2f-1f);
+        float mountains=.18f+Mathf.Pow(ridge,3f)*.34f+detail*.045f;
+        float plateauMask=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.48f,.72f,u))*(1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.36f,.57f,v)));
+        float plateau=.24f+detail*.014f;
+        float h=Mathf.Lerp(lowland,hills,Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.05f,.55f,v)));
+        h=Mathf.Lerp(h,plateau,plateauMask*.8f);
+        h=Mathf.Lerp(h,mountains,mountainMask);
+        float ravineX=MapSize*.79f+Mathf.Sin(z*.004f+off)*65f;
+        float ravine=1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(12f,70f,Mathf.Abs(x-ravineX)));
+        h-=ravine*.065f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.15f,.50f,v));
         // A meandering channel and a shallow lake in every generation type.
         float riverX = MapSize*.34f + Mathf.Sin(z*.0029f + off)*105f + Mathf.Sin(z*.008f+off)*25f;
-        float channel = 1f - Mathf.SmoothStep(22f, 85f, Mathf.Abs(x-riverX));
-        float lake = 1f - Mathf.SmoothStep(115f,170f,Vector2.Distance(new Vector2(x,z),new Vector2(MapSize*.67f,MapSize*.68f)));
+        float channel = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(22f,85f,Mathf.Abs(x-riverX)));
+        float lake = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(115f,170f,Vector2.Distance(new Vector2(x,z),new Vector2(MapSize*.67f,MapSize*.68f))));
         float waterLevel = .085f;
         h = Mathf.Lerp(h, waterLevel-.007f, Mathf.Max(channel,lake));
         return Mathf.Clamp01(h);
@@ -113,18 +133,18 @@ public sealed class CampPrototype : MonoBehaviour
         if (outline != null) Destroy(outline.gameObject);
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
-        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false; selecting=false;
+        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
         var heights = new float[257,257];
         for (int z=0;z<257;z++) for (int x=0;x<257;x++) heights[z,x]=HeightAt(x*MapSize/256f,z*MapSize/256f);
         data.SetHeights(0,0,heights);
-        var layer = new TerrainLayer(); layer.diffuseTexture=Texture2D.whiteTexture; layer.diffuseRemapMax=new Vector4(.47f,.53f,.40f,1f); layer.tileSize=new Vector2(50,50);
+        var layer = new TerrainLayer(); var ground=Resources.Load<Texture2D>("ground"); layer.diffuseTexture=ground!=null?ground:Texture2D.whiteTexture; layer.tileSize=new Vector2(16,16);
         data.terrainLayers=new[]{layer};
         var terrainObject=Terrain.CreateTerrainGameObject(data); terrain=terrainObject.GetComponent<Terrain>(); terrain.name="Generated terrain"; terrain.heightmapPixelError=5;
         float sea=TerrainHeight*.085f;
         var water=GameObject.CreatePrimitive(PrimitiveType.Plane); water.name="Water level (prototype)"; water.transform.position=new Vector3(MapSize/2f,sea,MapSize/2f); water.transform.localScale=new Vector3(MapSize/10f,1,MapSize/10f); water.GetComponent<Renderer>().sharedMaterial=waterMat; Destroy(water.GetComponent<Collider>()); objects.Add(water);
         camp=Ground(new Vector3(MapSize*.48f,0,MapSize*.45f)); cameraTarget=camp;
-        for(int i=0;i<650;i++)
+        for(int i=0;i<320;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
             if(p.y<sea+2 || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f) continue;
@@ -133,10 +153,10 @@ public sealed class CampPrototype : MonoBehaviour
         }
         // A dependable water source at the river's edge.
         for(int i=0;i<24;i++) { float z=MapSize*(.12f+i*.032f); float off=(seed%100000)*.001f; float x=MapSize*.34f+Mathf.Sin(z*.0029f+off)*105f+Mathf.Sin(z*.008f+off)*25f; CreateNode(ResourceKind.Water,new Vector3(x,sea+.2f,z)); }
-        for(int i=0;i<8;i++) { Vector3 p=Ground(camp+new Vector3((i%4-1.5f)*3,0,(i/4)*3)); var person=Primitive(PrimitiveType.Capsule,p+Vector3.up*1.5f,new Vector3(1.5f,1.5f,1.5f),humanMat,"Inhabitant"); workers.Add(new Worker{Visual=person.transform,Home=p}); }
+        for(int i=0;i<10;i++) { Vector3 p=Ground(camp+new Vector3((i%5-2f)*3,0,(i/5)*3)); workers.Add(CreatePerson(p,i)); }
         var campMarker=Primitive(PrimitiveType.Cylinder,camp+Vector3.up*.3f,new Vector3(5,.3f,5),woodMat,"Camp");
-        var lineObj=new GameObject("Gathering zone"); outline=lineObj.AddComponent<LineRenderer>(); outline.useWorldSpace=true; outline.positionCount=5; outline.startWidth=2; outline.endWidth=2; outline.sharedMaterial=outlineMat; outline.enabled=false;
-        message="Новый мир создан. Выберите зону сбора.";
+        var lineObj=new GameObject("Gathering zone"); outline=lineObj.AddComponent<LineRenderer>(); outline.useWorldSpace=true; outline.positionCount=65; outline.startWidth=2; outline.endWidth=2; outline.sharedMaterial=outlineMat; outline.enabled=false;
+        message="Нажмите ПКМ на карте, чтобы указать зону сбора.";
     }
     Vector3 Ground(Vector3 p){ p.x=Mathf.Clamp(p.x,0,MapSize);p.z=Mathf.Clamp(p.z,0,MapSize);p.y=terrain.SampleHeight(p)+terrain.transform.position.y;return p; }
     GameObject Primitive(PrimitiveType type, Vector3 position, Vector3 scale, Material material, string name)
@@ -144,46 +164,160 @@ public sealed class CampPrototype : MonoBehaviour
         var go=GameObject.CreatePrimitive(type); go.name=name; go.transform.position=position; go.transform.localScale=scale; go.GetComponent<Renderer>().sharedMaterial=material;
         var collider=go.GetComponent<Collider>(); if(collider!=null) Destroy(collider); objects.Add(go); return go;
     }
+    Mesh MakeConeMesh()
+    {
+        const int segments=12;
+        var vertices=new Vector3[segments*3]; var triangles=new int[segments*3]; var uv=new Vector2[segments*3];
+        for(int i=0;i<segments;i++){
+            float a=i*Mathf.PI*2/segments,b=(i+1)*Mathf.PI*2/segments;int k=i*3;
+            vertices[k]=new Vector3(Mathf.Cos(a),0,Mathf.Sin(a));vertices[k+1]=new Vector3(Mathf.Cos(b),0,Mathf.Sin(b));vertices[k+2]=new Vector3(0,1,0);
+            triangles[k]=k;triangles[k+1]=k+2;triangles[k+2]=k+1;
+            uv[k]=new Vector2((float)i/segments,0);uv[k+1]=new Vector2((float)(i+1)/segments,0);uv[k+2]=new Vector2((i+.5f)/segments,1);
+        }
+        var mesh=new Mesh();mesh.name="Procedural fir foliage";mesh.vertices=vertices;mesh.triangles=triangles;mesh.uv=uv;mesh.RecalculateNormals();return mesh;
+    }
+    Mesh MakeBodyMesh()
+    {
+        // Shared smooth, UV-mapped organic surface; proportions come from part scale.
+        const int rings=24, slices=32; var vertices=new Vector3[(rings+1)*(slices+1)];
+        var uv=new Vector2[vertices.Length]; var triangles=new int[rings*slices*6];
+        for(int y=0;y<=rings;y++) for(int x=0;x<=slices;x++){
+            float v=(float)y/rings,u=(float)x/slices,angle=u*Mathf.PI*2f,polar=v*Mathf.PI;
+            int k=y*(slices+1)+x;vertices[k]=new Vector3(Mathf.Sin(polar)*Mathf.Cos(angle),Mathf.Cos(polar),Mathf.Sin(polar)*Mathf.Sin(angle))*.5f;
+            uv[k]=new Vector2(u,v);
+        }
+        int t=0;for(int y=0;y<rings;y++)for(int x=0;x<slices;x++){
+            int a=y*(slices+1)+x,b=a+slices+1;triangles[t++]=a;triangles[t++]=a+1;triangles[t++]=b;
+            triangles[t++]=a+1;triangles[t++]=b+1;triangles[t++]=b;
+        }
+        var mesh=new Mesh();mesh.name="Procedural human part";mesh.vertices=vertices;mesh.triangles=triangles;mesh.uv=uv;mesh.RecalculateNormals();return mesh;
+    }
+    Mesh MakeGarmentMesh()
+    {
+        // Irregular hem gives the hide wrap a natural outline without modern clothing.
+        const int sides=20;var verts=new Vector3[(sides+1)*2];var uv=new Vector2[verts.Length];var tris=new int[sides*6];
+        for(int i=0;i<=sides;i++){
+            float u=(float)i/sides,a=u*Mathf.PI*2f,c=Mathf.Cos(a),z=Mathf.Sin(a);
+            verts[i*2]=new Vector3(c*.19f,.15f,z*.12f);verts[i*2+1]=new Vector3(c*.23f,-.22f-(i%3)*.025f,z*.15f);
+            uv[i*2]=new Vector2(u,1);uv[i*2+1]=new Vector2(u,0);
+        }
+        for(int i=0;i<sides;i++){int k=i*6,a=i*2;tris[k]=a;tris[k+1]=a+2;tris[k+2]=a+1;tris[k+3]=a+1;tris[k+4]=a+2;tris[k+5]=a+3;}
+        var mesh=new Mesh();mesh.name="Hide wrap";mesh.vertices=verts;mesh.triangles=tris;mesh.uv=uv;mesh.RecalculateNormals();return mesh;
+    }
+    Transform ModelPart(Transform parent, string name, Mesh mesh, Material mat, Vector3 offset, Vector3 scale)
+    {
+        var part=new GameObject(name);part.transform.SetParent(parent,false);part.transform.localPosition=offset;part.transform.localScale=scale;
+        part.AddComponent<MeshFilter>().sharedMesh=mesh;part.AddComponent<MeshRenderer>().sharedMaterial=mat;return part.transform;
+    }
+    Transform Joint(Transform parent,string name,Vector3 position)
+    { var joint=new GameObject(name).transform;joint.SetParent(parent,false);joint.localPosition=position;return joint; }
+    Worker CreatePerson(Vector3 p,int variant)
+    {
+        bool child=variant>=8, elder=variant==6||variant==7;float scale = child ? 0.72f : 1f;
+        var root=new GameObject(child?"Child":"Inhabitant");root.transform.position=p+Vector3.up*scale;root.transform.localScale=Vector3.one*scale;objects.Add(root);
+        Transform body=root.transform;
+        ModelPart(body,"Torso",bodyMesh,skinMat,new Vector3(0,.16f,0),new Vector3(.43f,.62f,.25f));
+        ModelPart(body,"Pelvis",bodyMesh,skinMat,new Vector3(0,-.18f,0),new Vector3(.37f,.31f,.25f));
+        ModelPart(body,"Head",bodyMesh,skinMat,new Vector3(0,.65f,0),new Vector3(.22f,.29f,.22f));
+        Material hair=elder?elderHairMat:hairMat;
+        ModelPart(body,"Hair",bodyMesh,hair,new Vector3(0,.71f,-.025f),new Vector3(.235f,.23f,.235f));
+        if(variant%2==1)ModelPart(body,"Long hair",bodyMesh,hair,new Vector3(0,.53f,-.105f),new Vector3(.22f,.40f,.14f));
+        ModelPart(body,"Left eye",bodyMesh,eyeMat,new Vector3(-.047f,.66f,.102f),new Vector3(.025f,.016f,.012f));
+        ModelPart(body,"Right eye",bodyMesh,eyeMat,new Vector3(.047f,.66f,.102f),new Vector3(.025f,.016f,.012f));
+        ModelPart(body,"Hide wrap",garmentMesh,humanMat,new Vector3(0,-.17f,0),Vector3.one);
+        if(variant%2==1)ModelPart(body,"Hide top",bodyMesh,humanMat,new Vector3(0,.23f,0),new Vector3(.44f,.28f,.265f));
+        var leftArm=Joint(body,"Left shoulder",new Vector3(-.25f,.37f,0));var rightArm=Joint(body,"Right shoulder",new Vector3(.25f,.37f,0));
+        var leftLeg=Joint(body,"Left hip",new Vector3(-.10f,-.29f,0));var rightLeg=Joint(body,"Right hip",new Vector3(.10f,-.29f,0));
+        foreach(var arm in new[]{leftArm,rightArm}){
+            ModelPart(arm,"Upper arm",bodyMesh,skinMat,new Vector3(0,-.14f,0),new Vector3(.12f,.30f,.13f));
+            ModelPart(arm,"Forearm",bodyMesh,skinMat,new Vector3(0,-.39f,0),new Vector3(.10f,.27f,.10f));
+            ModelPart(arm,"Hand",bodyMesh,skinMat,new Vector3(0,-.54f,0),new Vector3(.10f,.13f,.05f));
+        }
+        foreach(var leg in new[]{leftLeg,rightLeg}){
+            ModelPart(leg,"Thigh",bodyMesh,skinMat,new Vector3(0,-.19f,0),new Vector3(.18f,.42f,.19f));
+            ModelPart(leg,"Calf",bodyMesh,skinMat,new Vector3(0,-.53f,0),new Vector3(.13f,.34f,.14f));
+            ModelPart(leg,"Foot",bodyMesh,skinMat,new Vector3(0,-.72f,.055f),new Vector3(.12f,.09f,.24f));
+        }
+        return new Worker{Visual=body,Home=p,Child=child,HeightOffset=scale,Phase=variant*.55f,LeftArm=leftArm,RightArm=rightArm,LeftLeg=leftLeg,RightLeg=rightLeg};
+    }
+    void AnimateWorker(Worker w,bool moving,float dt)
+    {
+        w.Phase+=dt*8f;float angle=moving?Mathf.Sin(w.Phase)*25f:0f;
+        w.LeftArm.localRotation=Quaternion.Euler(angle,0,0);w.RightArm.localRotation=Quaternion.Euler(-angle,0,0);
+        w.LeftLeg.localRotation=Quaternion.Euler(-angle,0,0);w.RightLeg.localRotation=Quaternion.Euler(angle,0,0);
+    }
     void CreateNode(ResourceKind kind, Vector3 p)
     {
         GameObject obj=null;
-        if(kind==ResourceKind.Wood){ obj=Primitive(PrimitiveType.Cylinder,p+Vector3.up*5,new Vector3(2,5,2),woodMat,"Tree trunk"); var crown=Primitive(PrimitiveType.Sphere,p+Vector3.up*13,new Vector3(10,14,10),grassMat,"Tree crown"); crown.transform.SetParent(obj.transform,true); }
+        if(kind==ResourceKind.Wood){
+            float height=16f+(float)random.NextDouble()*10f;
+            if(detailedTreePrefab!=null){
+                // The source prefab has an authored rotation and offset; use its rendered
+                // bounds to put its base on the ground at a plausible height.
+                obj=new GameObject("Detailed tree");obj.transform.position=p;objects.Add(obj);
+                var tree=Instantiate(detailedTreePrefab,obj.transform);tree.transform.localPosition=Vector3.zero;
+                tree.transform.localRotation=detailedTreePrefab.transform.localRotation;
+                var renderers=tree.GetComponentsInChildren<Renderer>();
+                if(renderers.Length>0){
+                    Bounds bounds=renderers[0].bounds;foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
+                    float factor=height/Mathf.Max(bounds.size.y,.01f);tree.transform.localScale*=factor;
+                    bounds=renderers[0].bounds;foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
+                    tree.transform.position+=new Vector3(p.x-bounds.center.x,p.y-bounds.min.y,p.z-bounds.center.z);
+                }
+            }else{
+                // Keep the prototype usable if the separately imported prefab is unavailable.
+                obj=Primitive(PrimitiveType.Cylinder,p+Vector3.up*(height*.27f),new Vector3(1.5f,height*.27f,1.5f),woodMat,"Fir trunk");
+                for(int i=0;i<4;i++){
+                    var crown=new GameObject("Fir needle layer");crown.transform.position=p+Vector3.up*(height*(.24f+i*.15f));
+                    crown.transform.localScale=new Vector3(5.8f-i*.95f,height*.38f,5.8f-i*.95f);
+                    crown.AddComponent<MeshFilter>().sharedMesh=foliageMesh;crown.AddComponent<MeshRenderer>().sharedMaterial=grassMat;
+                    crown.transform.SetParent(obj.transform,true);
+                }
+            }
+        }
         else if(kind==ResourceKind.Berries) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,4),berryMat,"Berry bush");
         else if(kind==ResourceKind.Stone) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,3),rockMat,"Stone");
         nodes.Add(new ResourceNode{Position=p,Kind=kind,Amount=kind==ResourceKind.Water?int.MaxValue:24,Visual=obj});
     }
     void Update()
     {
+        if(inMenu || terrain==null) return;
         CameraControls();
-        if(selecting && Input.GetMouseButtonDown(0) && !PointerOverUI())
+        if(!paused && !finished && Input.GetMouseButtonDown(1) && !PointerOverUI())
         {
             RaycastHit hit; if(Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition),out hit,5000f) && hit.collider.GetComponent<TerrainCollider>()!=null) SetZone(hit.point);
         }
-        if(Input.GetKeyDown(KeyCode.Escape)) {if(selecting) selecting=false; else paused=!paused;}
+        if(Input.GetKeyDown(KeyCode.Escape)) paused=!paused;
         if(paused||finished) return;
         float dt=Time.deltaTime; dayTime+=dt;
         foreach(var worker in workers) UpdateWorker(worker,dt);
         if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
     }
-    bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-510 || p.x>Screen.width-250 && p.y>Screen.height-150;}
+    bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-335;}
     void CameraControls()
     {
         float dt=Time.unscaledDeltaTime; float speed=distance*.6f*dt;
         Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward, right=Quaternion.Euler(0,yaw,0)*Vector3.right;
         cameraTarget+=(forward*Input.GetAxisRaw("Vertical")+right*Input.GetAxisRaw("Horizontal"))*speed;
         cameraTarget.x=Mathf.Clamp(cameraTarget.x,0,MapSize); cameraTarget.z=Mathf.Clamp(cameraTarget.z,0,MapSize); cameraTarget.y=Ground(cameraTarget).y;
-        if(Input.GetMouseButton(1)){yaw+=Input.GetAxis("Mouse X")*3; pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*3,25,80);}
+        if(Input.GetMouseButton(2)){yaw+=Input.GetAxis("Mouse X")*3; pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*3,25,80);}
         distance=Mathf.Clamp(distance-Input.mouseScrollDelta.y*distance*.1f,60,900);
         Quaternion rotation=Quaternion.Euler(pitch,yaw,0); cam.transform.position=cameraTarget-rotation*Vector3.forward*distance;cam.transform.rotation=rotation;
     }
     void SetZone(Vector3 p)
     {
         int size=ZoneSizes[zoneIndex]; int cx=Mathf.FloorToInt(p.x/CellSize), cz=Mathf.FloorToInt(p.z/CellSize);
-        zoneX=Mathf.Clamp(cx-size/2,0,GridSize-size); zoneZ=Mathf.Clamp(cz-size/2,0,GridSize-size); hasZone=true;selecting=false;
+        zoneX=Mathf.Clamp(cx-size/2,0,GridSize-size); zoneZ=Mathf.Clamp(cz-size/2,0,GridSize-size); hasZone=true;
         float x=zoneX*CellSize,z=zoneZ*CellSize, side=size*CellSize;
-        Vector3[] corners={new Vector3(x,0,z),new Vector3(x+side,0,z),new Vector3(x+side,0,z+side),new Vector3(x,0,z+side),new Vector3(x,0,z)};
-        for(int i=0;i<corners.Length;i++){corners[i]=Ground(corners[i]);corners[i].y=Mathf.Max(corners[i].y,TerrainHeight*.085f)+3;}
-        outline.SetPositions(corners);outline.enabled=true;message="Зона создана. Жители самостоятельно выбирают ресурсы.";
+        // Sample all four sides so the outline follows uneven ground.
+        var points=new Vector3[65];
+        for(int i=0;i<=64;i++){
+            int edge=Mathf.Min(i/16,3);float t=(i-edge*16)/16f;
+            float px=edge==0?x+side*t:edge==1?x+side:edge==2?x+side*(1-t):x;
+            float pz=edge==0?z:edge==1?z+side*t:edge==2?z+side:z+side*(1-t);
+            points[i]=Ground(new Vector3(px,0,pz));points[i].y=Mathf.Max(points[i].y,TerrainHeight*.085f)+3;
+        }
+        outline.SetPositions(points);outline.enabled=true;message="Зона создана. Жители самостоятельно выбирают ресурсы.";
     }
     bool InZone(ResourceNode n){return hasZone && n.Position.x>=zoneX*CellSize && n.Position.x<(zoneX+ZoneSizes[zoneIndex])*CellSize && n.Position.z>=zoneZ*CellSize && n.Position.z<(zoneZ+ZoneSizes[zoneIndex])*CellSize;}
     void UpdateWorker(Worker w,float dt)
@@ -191,11 +325,13 @@ public sealed class CampPrototype : MonoBehaviour
         if(w.Target==null)
         {
             ResourceNode best=null;float bestDist=float.MaxValue;
-            foreach(var node in nodes) if(InZone(node)&&!node.Reserved&&node.Amount>0){float d=(node.Position-w.Visual.position).sqrMagnitude;if(d<bestDist){best=node;bestDist=d;}}
-            if(best==null)return;w.Target=best;best.Reserved=true;w.Work=0;w.Returning=false;
+            foreach(var node in nodes) if(InZone(node)&&!node.Reserved&&node.Amount>0&&(!w.Child||node.Kind==ResourceKind.Berries)){float d=(node.Position-w.Visual.position).sqrMagnitude;if(d<bestDist){best=node;bestDist=d;}}
+            if(best==null){AnimateWorker(w,false,dt);return;}w.Target=best;best.Reserved=true;w.Work=0;w.Returning=false;
         }
         Vector3 target=w.Returning?w.Home:w.Target.Position; Vector3 p=w.Visual.position; Vector2 planar=Vector2.MoveTowards(new Vector2(p.x,p.z),new Vector2(target.x,target.z),12f*dt);
-        Vector3 next=Ground(new Vector3(planar.x,0,planar.y));next.y=Mathf.Max(next.y,TerrainHeight*.085f)+1.5f;w.Visual.position=next;
+        Vector3 next=Ground(new Vector3(planar.x,0,planar.y));next.y=Mathf.Max(next.y,TerrainHeight*.085f)+w.HeightOffset;w.Visual.position=next;
+        Vector3 facing=new Vector3(target.x-p.x,0,target.z-p.z);if(facing.sqrMagnitude>.1f)w.Visual.rotation=Quaternion.LookRotation(facing);
+        AnimateWorker(w,Vector2.Distance(planar,new Vector2(target.x,target.z))>2f,dt);
         if(Vector2.Distance(planar,new Vector2(target.x,target.z))>2f)return;
         if(!w.Returning){w.Work+=dt;if(w.Work>=3f)w.Returning=true;}
         else{int amount=Mathf.Min(4,w.Target.Amount);stocks[w.Target.Kind]+=amount;if(w.Target.Kind!=ResourceKind.Water)w.Target.Amount-=amount;w.Target.Reserved=false;if(w.Target.Amount<=0&&w.Target.Visual!=null)w.Target.Visual.SetActive(false);w.Target=null;}
@@ -211,22 +347,30 @@ public sealed class CampPrototype : MonoBehaviour
     void OnGUI()
     {
         if(labelStyle==null){labelStyle=new GUIStyle(GUI.skin.label){fontSize=14,wordWrap=true};labelStyle.normal.textColor=Color.white;titleStyle=new GUIStyle(labelStyle){fontSize=19,fontStyle=FontStyle.Bold};boxStyle=new GUIStyle(GUI.skin.box);}
-        GUI.Box(new Rect(10,10,300,490),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,470));
+        if(inMenu)
+        {
+            float w=440,h=340;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
+            GUILayout.BeginArea(new Rect(menu.x+24,menu.y+22,w-48,h-44));
+            GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · НОВАЯ ИГРА",titleStyle);GUILayout.Space(8);
+            GUILayout.Label("Мир: 2048 × 2048 м. Горы, нагорья, холмы, равнины, низменности, овраги, река и озеро создаются вместе.",labelStyle);
+            GUILayout.Space(8);GUILayout.Label("Размер зоны сбора (клетка 8 × 8 м):",labelStyle);
+            zoneIndex=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
+            GUILayout.Label("Зоны: 128 × 128 / 256 × 256 / 512 × 512 м",labelStyle);
+            GUILayout.Label("Seed выбирается случайно при создании мира.",labelStyle);GUILayout.FlexibleSpace();
+            if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
+            GUILayout.EndArea();return;
+        }
+        GUI.Box(new Rect(10,10,300,325),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,305));
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);
-        GUILayout.Label("Unity-прототип · модели-заглушки",labelStyle);
-        GUILayout.Space(6);GUILayout.Label("Мир: 2048 × 2048 м · клетка 32 × 32 м",labelStyle);
-        GUILayout.Label("Тип рельефа:",labelStyle);preset=GUILayout.SelectionGrid(preset,Presets,2,GUILayout.Height(104));
-        GUILayout.BeginHorizontal();GUILayout.Label("Seed:",labelStyle,GUILayout.Width(42));string value=GUILayout.TextField(seed.ToString(),GUILayout.Width(90));int parsed;if(int.TryParse(value,out parsed))seed=parsed;
-        if(GUILayout.Button("Создать мир")){GenerateWorld();}GUILayout.EndHorizontal();
-        GUILayout.Space(4);GUILayout.Label("Зона сбора (в клетках):",labelStyle);
+        GUILayout.Label("Seed: "+seed+" · клетка: 8 × 8 м",labelStyle);
+        GUILayout.Label("Зона сбора (в клетках):",labelStyle);
         int next=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
-        if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Отметьте новую зону.";}
-        if(GUILayout.Button(selecting?"Укажите место на карте…":"Отметить зону сбора"))selecting=!selecting;
+        if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите ПКМ на карте.";}
         GUILayout.Label(string.Format("Еда: {0}   Вода: {1}   Дерево: {2}   Камень: {3}",stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]),labelStyle);
         GUILayout.Label(string.Format("День {0}   Жители: {1}   Состояние: {2}/3",day,workers.Count,health),labelStyle);
         GUILayout.Label(message,labelStyle); if(finished)GUILayout.Label(success?"ПОБЕДА":"ПОРАЖЕНИЕ",titleStyle);
-        if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;
-        GUILayout.Label("WASD — камера · ПКМ — вращение · колесо — масштаб · Esc — пауза",labelStyle);
+        GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;if(GUILayout.Button("В меню"))inMenu=true;GUILayout.EndHorizontal();
+        GUILayout.Label("ПКМ — зона сбора · WASD — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
     }
 }
