@@ -12,6 +12,89 @@ const tools=[
  {id:'shelter',icon:'⌂',name:'Build shelter',sub:'4 wood · 2 stone',hint:'Choose an empty grass tile for a shelter.'},
  {id:'fire',icon:'♨',name:'Make a fire',sub:'3 wood · 2 stone',hint:'Choose an empty grass tile for a campfire.'}
 ];
+
+// UI translations are kept in the standalone game as well as the web version.
+let language = 'en', modalKind = 'welcome', currentNotice = '';
+try { language = localStorage.getItem('far-horizon-language') === 'ru' ? 'ru' : 'en'; } catch (_) {}
+const ru = {
+ 'THE CAMP <i> / </i> A SETTLEMENT STORY':'СТОЯНКА <i> / </i> ИСТОРИЯ ПОСЕЛЕНИЯ',
+ 'FOOD':'ЕДА','WATER':'ВОДА','WOOD':'ДЕРЕВО','STONE':'КАМЕНЬ','PEOPLE':'ЖИТЕЛИ','GAME SPEED':'СКОРОСТЬ ИГРЫ',
+ 'THE GREEN VALLEY':'ЗЕЛЁНАЯ ДОЛИНА','A NEW BEGINNING':'НОВОЕ НАЧАЛО','YOUR JOURNEY':'ВАШ ПУТЬ',
+ 'A place to call home':'Место, которое станет домом','Guide your people from a wandering band to a thriving camp.':'Помогите своему племени превратить стоянку в процветающее поселение.',
+ 'SETTLEMENT PROGRESS':'РАЗВИТИЕ ПОСЕЛЕНИЯ','THE COMMUNITY':'ОБЩИНА','Life in the camp':'Жизнь в лагере',
+ 'Your people choose their own work. Give them places to gather and build, and they will take it from there.':'Жители сами выбирают работу. Укажите, где собирать ресурсы и строить, а они позаботятся об остальном.',
+ 'AVAILABLE HANDS':'СВОБОДНЫЕ РУКИ','CAMP MORALE':'НАСТРОЕНИЕ ЛАГЕРЯ','SHAPE YOUR SETTLEMENT':'ОБУСТРОЙТЕ ПОСЕЛЕНИЕ','What shall we do?':'Чем займёмся?',
+ 'SELECT A GOAL <b>→</b> CHOOSE A LOCATION':'ВЫБЕРИТЕ ЗАДАЧУ <b>→</b> УКАЖИТЕ МЕСТО',
+ '◈ &nbsp; YOUR PEOPLE WILL FIND THEIR OWN WAY':'◈ &nbsp; ЖИТЕЛИ САМИ ВЫБЕРУТ РАБОТУ','SCROLL TO ZOOM &nbsp; · &nbsp; DRAG TO PAN &nbsp; · &nbsp; ESC TO CANCEL':'КОЛЕСО — МАСШТАБ &nbsp; · &nbsp; ПЕРЕТАЩИТЕ КАРТУ &nbsp; · &nbsp; ESC — ОТМЕНА',
+ 'A PLAYABLE PROTOTYPE · BEST PLAYED ON DESKTOP':'ИГРОВОЙ ПРОТОТИП · ЛУЧШЕ ИГРАТЬ НА КОМПЬЮТЕРЕ',
+ 'Gather food':'Собирать еду','Berries · + food':'Ягоды · + еда','Select a berry bush to gather food.':'Выберите ягодный куст для сбора еды.',
+ 'Fetch water':'Набрать воду','River · + water':'Река · + вода','Select a river tile to collect fresh water.':'Выберите участок реки для сбора пресной воды.',
+ 'Gather wood':'Собирать дерево','Trees · + wood':'Деревья · + дерево','Select a tree to gather wood.':'Выберите дерево для сбора древесины.',
+ 'Gather stone':'Собирать камень','Rocks · + stone':'Камни · + камень','Select a stone deposit to gather stone.':'Выберите залежь камня для сбора.',
+ 'Build shelter':'Построить жильё','4 wood · 2 stone':'4 дерева · 2 камня','Choose an empty grass tile for a shelter.':'Выберите пустой участок травы для жилья.',
+ 'Make a fire':'Разжечь костёр','3 wood · 2 stone':'3 дерева · 2 камня','Choose an empty grass tile for a campfire.':'Выберите пустой участок травы для костра.',
+ 'Select a goal below, then choose a place in the world.':'Выберите задачу внизу, затем укажите место на карте.',
+ 'Choose a suitable empty grass tile.':'Выберите подходящий пустой участок травы.','Choose a suitable resource location.':'Выберите подходящий источник ресурсов.',
+ 'Not enough materials. Gather more wood and stone.':'Недостаточно материалов. Соберите больше дерева и камня.',
+ 'Construction planned. An inhabitant will take the task.':'Строительство запланировано. Житель возьмётся за работу.',
+ 'This location is already being worked.':'Это место уже разрабатывается.','Task created. Your people will take it from here.':'Задача создана. Жители сами за неё возьмутся.',
+ 'The campfire is lit. Your people are warmer.':'Костёр разожжён. Жителям стало теплее.','A shelter is ready for your community.':'Жильё для общины готово.',
+ 'A gathering site is depleted. Choose another location.':'Ресурсы на участке закончились. Выберите другое место.',
+ 'Food or water ran short. Your community is struggling.':'Еда или вода закончились. Общине приходится тяжело.',
+ 'Cold winds arrive, but your campfire keeps the community safe.':'Поднялся холодный ветер, но костёр согревает общину.',
+ 'Cold winds strike! A campfire would have protected the camp.':'Поднялся холодный ветер! Костёр защитил бы лагерь.',
+ 'The first days are behind you. Complete your camp to thrive.':'Первые дни позади. Обустройте лагерь для процветания.',
+ 'WELCOME TO THE GREEN VALLEY':'ДОБРО ПОЖАЛОВАТЬ В ЗЕЛЁНУЮ ДОЛИНУ','A new beginning.':'Новое начало.',
+ 'A small community has arrived at the edge of the wilderness. Help them build a home, find food and water, and face the challenges ahead.':'Небольшая община пришла на край диких земель. Помогите ей построить жильё, найти еду и воду и справиться с испытаниями.',
+ 'Choose a goal':'Выберите задачу','Pick an action from the bottom bar.':'Выберите действие на нижней панели.',
+ 'Choose a place':'Укажите место','Click a suitable location in the valley.':'Нажмите на подходящее место в долине.',
+ 'Let life unfold':'Наблюдайте за жизнью','Your people gather and build on their own.':'Жители сами собирают ресурсы и строят.',
+ 'BEGIN YOUR STORY':'НАЧАТЬ ИГРУ','A FIELD GUIDE':'РУКОВОДСТВО','Life in the camp.':'Жизнь в лагере.',
+ 'Select a goal, then click a matching place. Villagers work automatically and bring supplies back to camp. Every day each person needs 2 food and 2 water. Prepare a fire before the cold winds on day 4.':'Выберите задачу и подходящее место. Жители работают сами и приносят припасы в лагерь. Каждый день человеку нужны 2 единицы еды и 2 воды. Разожгите костёр до холодного ветра на 4-й день.',
+ 'Gather and deliver':'Собирайте и доставляйте','Mark berry bushes, river, trees and stones. Workers continue until resources run out.':'Отмечайте ягодные кусты, реку, деревья и камни. Жители работают, пока ресурсы не закончатся.',
+ 'Make a home':'Постройте дом','Build three shelters for ten people, and a campfire for warmth.':'Постройте три жилища для десяти человек и костёр для тепла.',
+ 'Survive and thrive':'Выживите и процветайте','Reach day 5 with enough shelter, fire, food and water. Three shortages can end the journey.':'Доживите до 5-го дня с достаточным жильём, костром, едой и водой. Три нехватки подряд могут закончить путешествие.',
+ 'RETURN TO THE VALLEY':'ВЕРНУТЬСЯ В ДОЛИНУ','YOUR COMMUNITY ENDURES':'ОБЩИНА ВЫЖИЛА','THE JOURNEY ENDS HERE':'ПУТЕШЕСТВИЕ ОКОНЧЕНО',
+ 'A place to call home.':'Место, которое стало домом.','The wilderness prevails.':'Дикая природа победила.',
+ 'Through patience and perseverance, your people have made a home in the valley. This is only the beginning of their story.':'Благодаря терпению и упорству жители обрели дом в долине. Это только начало их истории.',
+ 'The community could not withstand the hardships of the valley. Every journey is a chance to learn; gather early and prepare for the cold.':'Община не выдержала трудностей. Каждое путешествие учит: собирайте припасы заранее и готовьтесь к холоду.',
+ 'A thriving camp stands in the Green Valley.':'В Зелёной долине выросло поселение.','Your people will remember this place.':'Жители запомнят это место.',
+ 'START A NEW STORY':'НАЧАТЬ ЗАНОВО','Critical':'Критическое','Struggling':'Тяжёлое','Uncertain':'Тревожное','Hopeful':'Бодрое',
+ 'Morning':'Утро','Afternoon':'День','Evening':'Вечер','Night':'Ночь','RESUME':'ПРОДОЛЖИТЬ','PAUSE':'ПАУЗА',
+ 'Build a campfire':'Постройте костёр','See the beginning of day 5':'Доживите до начала 5-го дня','How to play':'Как играть'
+};
+function tr(text){return language === 'ru' ? (ru[text] || text) : text}
+function translateHTML(html){if(language!=='ru')return html;return html.replace(/>([^<]+)</g,(match,text)=>'>'+tr(text) +'<')}
+function staticLanguage(){
+ document.querySelector('.brand small').innerHTML=tr('THE CAMP <i> / </i> A SETTLEMENT STORY');
+ document.querySelectorAll('.resource small').forEach((e,i)=>e.textContent=tr(['FOOD','WATER','WOOD','STONE','PEOPLE'][i]));
+ const set=(sel,text)=>{document.querySelector(sel).textContent=tr(text)};
+ set('.speed-label','GAME SPEED');
+ document.querySelector('.world-label').innerHTML='<span class="tiny-line"></span> '+tr('THE GREEN VALLEY')+' <span class="tiny-line"></span><small>'+tr('A NEW BEGINNING')+'</small>';
+ document.querySelector('.objective .eyebrow').innerHTML=tr('YOUR JOURNEY')+' <span>01 / 01</span>';
+ set('.objective h2','A place to call home');set('.objective p','Guide your people from a wandering band to a thriving camp.');set('.progress-head span','SETTLEMENT PROGRESS');
+ set('.inspector .eyebrow','THE COMMUNITY');set('.inspector h3','Life in the camp');set('#inspectorText','Your people choose their own work. Give them places to gather and build, and they will take it from there.');
+ document.querySelectorAll('.inspector-stat span').forEach((e,i)=>e.textContent=tr(['AVAILABLE HANDS','CAMP MORALE'][i]));
+ set('.build-heading .eyebrow','SHAPE YOUR SETTLEMENT');set('.build-heading h3','What shall we do?');document.querySelector('.build-tip').innerHTML=tr('SELECT A GOAL <b>→</b> CHOOSE A LOCATION');
+ document.querySelectorAll('.bottom-foot span').forEach((e,i)=>e.innerHTML=tr(['◈ &nbsp; YOUR PEOPLE WILL FIND THEIR OWN WAY','SCROLL TO ZOOM &nbsp; · &nbsp; DRAG TO PAN &nbsp; · &nbsp; ESC TO CANCEL'][i]));
+ set('.modal-note','A PLAYABLE PROTOTYPE · BEST PLAYED ON DESKTOP');$('helpBtn').title=tr('How to play');document.documentElement.lang=language;
+ $('language').value=language;$('modalLanguage').value=language;
+}
+function renderModal(){
+ if(modalKind==='welcome'){
+  $('modalEyebrow').textContent=tr('WELCOME TO THE GREEN VALLEY');$('modalTitle').textContent=tr('A new beginning.');$('modalText').textContent=tr('A small community has arrived at the edge of the wilderness. Help them build a home, find food and water, and face the challenges ahead.');
+  $('modalDetails').innerHTML=translateHTML('<div><b>01</b><span><strong>Choose a goal</strong>Pick an action from the bottom bar.</span></div><div><b>02</b><span><strong>Choose a place</strong>Click a suitable location in the valley.</span></div><div><b>03</b><span><strong>Let life unfold</strong>Your people gather and build on their own.</span></div>');$('modalButton').innerHTML=tr('BEGIN YOUR STORY')+' <span>→</span>';
+ }else if(modalKind==='help'){
+  $('modalEyebrow').textContent=tr('A FIELD GUIDE');$('modalTitle').textContent=tr('Life in the camp.');$('modalText').textContent=tr('Select a goal, then click a matching place. Villagers work automatically and bring supplies back to camp. Every day each person needs 2 food and 2 water. Prepare a fire before the cold winds on day 4.');
+  $('modalDetails').innerHTML=translateHTML('<div><b>✿</b><span><strong>Gather and deliver</strong>Mark berry bushes, river, trees and stones. Workers continue until resources run out.</span></div><div><b>⌂</b><span><strong>Make a home</strong>Build three shelters for ten people, and a campfire for warmth.</span></div><div><b>☼</b><span><strong>Survive and thrive</strong>Reach day 5 with enough shelter, fire, food and water. Three shortages can end the journey.</span></div>');$('modalButton').innerHTML=tr('RETURN TO THE VALLEY')+' <span>→</span>';
+ }else{
+  const win=state.won;$('modalEyebrow').textContent=tr(win?'YOUR COMMUNITY ENDURES':'THE JOURNEY ENDS HERE');$('modalTitle').textContent=tr(win?'A place to call home.':'The wilderness prevails.');
+  $('modalText').textContent=tr(win?'Through patience and perseverance, your people have made a home in the valley. This is only the beginning of their story.':'The community could not withstand the hardships of the valley. Every journey is a chance to learn; gather early and prepare for the cold.');
+  $('modalDetails').innerHTML=`<div><b>✳</b><span><strong>${language==='ru'?'День':'Day'} ${state.day} · ${state.people} ${language==='ru'?'жителей':'inhabitants'}</strong>${tr(win?'A thriving camp stands in the Green Valley.':'Your people will remember this place.')}</span></div>`;$('modalButton').innerHTML=tr('START A NEW STORY')+' <span>→</span>';
+ }
+}
+function setLanguage(value){language=value==='ru'?'ru':'en';try{localStorage.setItem('far-horizon-language',language)}catch(_){}staticLanguage();updateTools();updateUI();updateHint();renderModal();if(currentNotice)$('toast').textContent=tr(currentNotice)}
+function updateHint(){$('hint').textContent=tr(selected?tools.find(t=>t.id===selected).hint:'Select a goal below, then choose a place in the world.')}
 const names=['Aru','Nima','Tala','Kiru','Ona','Maku','Suri','Ena','Boru','Ila'];
 function rand(x,y,s=0){let n=Math.sin(x*127.1+y*311.7+s*74.7)*43758.5453;return n-Math.floor(n)}
 function init(){
@@ -25,13 +108,13 @@ function init(){
  // Guaranteed accessible resources around the camp.
  [[9,10,'bush'],[10,9,'bush'],[8,13,'tree'],[16,12,'tree'],[14,9,'rock'],[17,14,'rock']].forEach(([x,y,t])=>{grid[y][x].type=t;grid[y][x].amount=18});
  villagers=names.map((name,i)=>({name,x:11+rand(i,2)*3,y:11+rand(i,4)*3,child:i>=8,job:null,phase:'idle',wait:rand(i,1)*2,skin:['#b98363','#ce9a73','#a77259','#d9ad83'][i%4],cloth:['#aa8b6b','#d0b694','#998c70','#b8a186'][i%4]}));
- $('modalEyebrow').textContent='WELCOME TO THE GREEN VALLEY';$('modalTitle').textContent='A new beginning.';$('modalText').textContent='A small community has arrived at the edge of the wilderness. Help them build a home, find food and water, and face the challenges ahead.';
- $('modalDetails').innerHTML='<div><b>01</b><span><strong>Choose a goal</strong>Pick an action from the bottom bar.</span></div><div><b>02</b><span><strong>Choose a place</strong>Click a suitable location in the valley.</span></div><div><b>03</b><span><strong>Let life unfold</strong>Your people gather and build on their own.</span></div>';$('modalButton').innerHTML='BEGIN YOUR STORY <span>→</span>';$('modal').classList.remove('hidden');modalAction=()=>{state.paused=false;updateUI()};
+ modalKind='welcome';renderModal();$('modal').classList.remove('hidden');modalAction=()=>{state.paused=false;updateUI()};
+ staticLanguage();updateHint();
  updateTools();updateUI();resize();
 }
-function updateTools(){ $('tools').innerHTML=tools.map((t,i)=>`<button class="tool ${selected===t.id?'selected':''}" data-tool="${t.id}"><span class="num">${i+1}</span><span class="tool-icon">${t.icon}</span><strong>${t.name}</strong><small>${t.sub}</small></button>`).join('');document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>selectTool(b.dataset.tool));}
-function selectTool(id){if(state.ended)return;selected=selected===id?null:id;updateTools();$('hint').textContent=selected?tools.find(t=>t.id===selected).hint:'Select a goal below, then choose a place in the world.';canvas.style.cursor=selected?'crosshair':'grab'}
-function notice(text){$('toast').textContent=text;$('toast').classList.add('show');toastTimer=3.5;}
+function updateTools(){ $('tools').innerHTML=tools.map((t,i)=>`<button class="tool ${selected===t.id?'selected':''}" data-tool="${t.id}"><span class="num">${i+1}</span><span class="tool-icon">${t.icon}</span><strong>${tr(t.name)}</strong><small>${tr(t.sub)}</small></button>`).join('');document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>selectTool(b.dataset.tool));}
+function selectTool(id){if(state.ended)return;selected=selected===id?null:id;updateTools();updateHint();canvas.style.cursor=selected?'crosshair':'grab'}
+function notice(text){currentNotice=text;$('toast').textContent=tr(text);$('toast').classList.add('show');toastTimer=3.5;}
 function resize(){let r=canvas.getBoundingClientRect(),d=window.devicePixelRatio||1;canvas.width=r.width*d;canvas.height=r.height*d;ctx.setTransform(d,0,0,d,0,0)}window.addEventListener('resize',resize);
 function center(){return {x:canvas.clientWidth/2+pan.x,y:canvas.clientHeight*.45+pan.y}}
 function project(x,y){let c=center();return {x:c.x+(x-y)*TW*.5*zoom,y:c.y+(x+y-N+1)*TH*.5*zoom}}
@@ -55,7 +138,7 @@ function draw(){ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);ctx.fi
  let night=state.time/DAY; if(night>.73||night<.08){ctx.fillStyle='rgba(42,65,78,.13)';ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight)}
 }
 function valid(t,type){if(type==='shelter'||type==='fire')return t.type==='grass'&&!buildings.some(b=>b.x===t.x&&b.y===t.y);return t.type===({food:'bush',water:'water',wood:'tree',stone:'rock'}[type])}
-function command(t){if(!selected||!t)return;if(!valid(t,selected)){notice('Choose a suitable '+(selected==='shelter'||selected==='fire'?'empty grass tile.':'resource location.'));return}if(selected==='shelter'||selected==='fire'){
+function command(t){if(!selected||!t)return;if(!valid(t,selected)){notice(selected==='shelter'||selected==='fire'?'Choose a suitable empty grass tile.':'Choose a suitable resource location.');return}if(selected==='shelter'||selected==='fire'){
  let cost=selected==='shelter'?{wood:4,stone:2}:{wood:3,stone:2};if(state.wood<cost.wood||state.stone<cost.stone){notice('Not enough materials. Gather more wood and stone.');return}state.wood-=cost.wood;state.stone-=cost.stone;let b={type:selected,x:t.x,y:t.y,progress:0,complete:false};buildings.push(b);jobs.push({type:'build',x:t.x,y:t.y,building:b,assigned:false});notice('Construction planned. An inhabitant will take the task.');
  }else{if(jobs.some(j=>j.type===selected&&j.x===t.x&&j.y===t.y)){notice('This location is already being worked.');return}jobs.push({type:selected,x:t.x,y:t.y,assigned:false});t.marked=true;notice('Task created. Your people will take it from here.');}updateUI()}
 function assign(v){let available=jobs.filter(j=>!j.assigned&&(j.type==='build'||j.type==='water'||tileAt(j)?.amount>0));if(v.child)available=available.filter(j=>j.type==='food');if(!available.length)return;let j=available.sort((a,b)=>Math.hypot(v.x-a.x,v.y-a.y)-Math.hypot(v.x-b.x,v.y-b.y))[0];j.assigned=true;v.job=j;v.phase='out';v.work=0}
@@ -69,8 +152,15 @@ function endDay(){let need=state.people*2,short=state.food<need||state.water<nee
  if(state.day===4&&!state.challenge){state.challenge=true;if(buildings.some(b=>b.type==='fire'&&b.complete)){notice('Cold winds arrive, but your campfire keeps the community safe.')}else{state.health--;notice('Cold winds strike! A campfire would have protected the camp.')}}
  if(state.health<=0){endGame(false);return}if(state.day>=5&&goals().every(Boolean))endGame(true);else if(state.day===5)notice('The first days are behind you. Complete your camp to thrive.');}
 function goals(){return [buildings.filter(b=>b.type==='shelter'&&b.complete).length*4>=state.people,buildings.some(b=>b.type==='fire'&&b.complete),state.food>=30&&state.water>=20,state.day>=5]}
-function endGame(win){state.ended=true;state.paused=true;state.won=win;$('modalEyebrow').textContent=win?'YOUR COMMUNITY ENDURES':'THE JOURNEY ENDS HERE';$('modalTitle').textContent=win?'A place to call home.':'The wilderness prevails.';$('modalText').textContent=win?'Through patience and perseverance, your people have made a home in the valley. This is only the beginning of their story.':'The community could not withstand the hardships of the valley. Every journey is a chance to learn; gather early and prepare for the cold.';$('modalDetails').innerHTML=`<div><b>✳</b><span><strong>Day ${state.day} · ${state.people} inhabitants</strong>${win?'A thriving camp stands in the Green Valley.':'Your people will remember this place.'}</span></div>`;$('modalButton').innerHTML='START A NEW STORY <span>→</span>';$('modal').classList.remove('hidden');modalAction=init;updateUI()}
-function updateUI(){for(let k of ['food','water','wood','stone'])$(k).textContent=Math.floor(state[k]);$('people').textContent=state.people;let capacity=buildings.filter(b=>b.type==='shelter'&&b.complete).length*4;$('capacity').textContent=` / ${capacity} sheltered`;$('workers').textContent=`${villagers.filter(v=>!v.child&&!v.job).length} free / 8 adults`;$('morale').textContent=['Critical','Struggling','Uncertain','Hopeful'][state.health];$('date').textContent=`EARLY SPRING · DAY ${state.day}`;let daypart=state.time/DAY;$('clock').textContent=`Year 1  /  ${daypart<.25?'Morning':daypart<.55?'Afternoon':daypart<.75?'Evening':'Night'}`;$('pauseBtn').innerHTML=state.paused?'▶ <span>RESUME</span>':'Ⅱ <span>PAUSE</span>';let gs=goals(),labels=[`Shelter the community (${Math.min(capacity,state.people)}/${state.people})`,'Build a campfire',`Store food and water (${Math.floor(state.food)}/30 · ${Math.floor(state.water)}/20)`,'See the beginning of day 5'];$('objectives').innerHTML=labels.map((l,i)=>`<div class="objective-item ${gs[i]?'done':''}"><span class="check">${gs[i]?'✓':''}</span>${l}</div>`).join('');let done=gs.filter(Boolean).length;$('progressText').textContent=`${done} / 4`;$('progressFill').style.width=done*25+'%';document.querySelectorAll('[data-speed]').forEach(b=>b.classList.toggle('active',+b.dataset.speed===state.speed));}
+function endGame(win){state.ended=true;state.paused=true;state.won=win;modalKind='end';renderModal();$('modal').classList.remove('hidden');modalAction=init;updateUI()}
+function updateUI(){for(let k of ['food','water','wood','stone'])$(k).textContent=Math.floor(state[k]);$('people').textContent=state.people;let capacity=buildings.filter(b=>b.type==='shelter'&&b.complete).length*4;
+ $('capacity').textContent=language==='ru'?` / ${capacity} мест`:` / ${capacity} sheltered`;
+ let free=villagers.filter(v=>!v.child&&!v.job).length;$('workers').textContent=language==='ru'?`${free} свободно / 8 взрослых`:`${free} free / 8 adults`;
+ $('morale').textContent=tr(['Critical','Struggling','Uncertain','Hopeful'][state.health]);$('date').textContent=language==='ru'?`РАННЯЯ ВЕСНА · ДЕНЬ ${state.day}`:`EARLY SPRING · DAY ${state.day}`;
+ let daypart=state.time/DAY;$('clock').textContent=`${language==='ru'?'Год':'Year'} 1  /  ${tr(daypart<.25?'Morning':daypart<.55?'Afternoon':daypart<.75?'Evening':'Night')}`;
+ $('pauseBtn').innerHTML=state.paused?`▶ <span>${tr('RESUME')}</span>`:`Ⅱ <span>${tr('PAUSE')}</span>`;
+ let gs=goals(),labels=[language==='ru'?`Обеспечьте жителей жильём (${Math.min(capacity,state.people)}/${state.people})`:`Shelter the community (${Math.min(capacity,state.people)}/${state.people})`,tr('Build a campfire'),language==='ru'?`Запасите еду и воду (${Math.floor(state.food)}/30 · ${Math.floor(state.water)}/20)`:`Store food and water (${Math.floor(state.food)}/30 · ${Math.floor(state.water)}/20)`,tr('See the beginning of day 5')];
+ $('objectives').innerHTML=labels.map((l,i)=>`<div class="objective-item ${gs[i]?'done':''}"><span class="check">${gs[i]?'✓':''}</span>${l}</div>`).join('');let done=gs.filter(Boolean).length;$('progressText').textContent=`${done} / 4`;$('progressFill').style.width=done*25+'%';document.querySelectorAll('[data-speed]').forEach(b=>b.classList.toggle('active',+b.dataset.speed===state.speed));}
 canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,px:pan.x,py:pan.y,moved:false}});canvas.addEventListener('pointermove',e=>{let rect=canvas.getBoundingClientRect();hover=unproject(e.clientX-rect.left,e.clientY-rect.top);if(drag){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(drag.moved){pan.x=drag.px+e.clientX-drag.x;pan.y=drag.py+e.clientY-drag.y}}});canvas.addEventListener('pointerup',e=>{if(drag&&!drag.moved&&!state.paused){let r=canvas.getBoundingClientRect();command(tileAt(unproject(e.clientX-r.left,e.clientY-r.top)))}drag=null});canvas.addEventListener('pointerleave',()=>{hover=null});canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.65,Math.min(1.7,zoom+(e.deltaY<0?.1:-.1)))},{passive:false});
-$('pauseBtn').onclick=()=>{if(!state.ended){state.paused=!state.paused;updateUI()}};document.querySelectorAll('[data-speed]').forEach(b=>b.onclick=()=>{state.speed=+b.dataset.speed;updateUI()});$('modalButton').onclick=()=>{let fn=modalAction;$('modal').classList.add('hidden');if(fn)fn()};$('helpBtn').onclick=()=>{if(state.ended)return;state.paused=true;$('modalEyebrow').textContent='A FIELD GUIDE';$('modalTitle').textContent='Life in the camp.';$('modalText').textContent='Select a goal, then click a matching place. Villagers work automatically and bring supplies back to camp. Every day each person needs 2 food and 2 water. Prepare a fire before the cold winds on day 4.';$('modalDetails').innerHTML='<div><b>✿</b><span><strong>Gather and deliver</strong>Mark berry bushes, river, trees and stones. Workers continue until resources run out.</span></div><div><b>⌂</b><span><strong>Make a home</strong>Build three shelters for ten people, and a campfire for warmth.</span></div><div><b>☼</b><span><strong>Survive and thrive</strong>Reach day 5 with enough shelter, fire, food and water. Three shortages can end the journey.</span></div>';$('modalButton').innerHTML='RETURN TO THE VALLEY <span>→</span>';$('modal').classList.remove('hidden');modalAction=()=>{state.paused=false;updateUI()};updateUI()};document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(selected){selected=null;updateTools();$('hint').textContent='Select a goal below, then choose a place in the world.'}else if($('modal').classList.contains('hidden')&&!state.ended){state.paused=!state.paused;updateUI()}}if(+e.key>=1&&+e.key<=6&&$('modal').classList.contains('hidden'))selectTool(tools[+e.key-1]);if(e.code==='Space'&&$('modal').classList.contains('hidden')){e.preventDefault();state.paused=!state.paused;updateUI()}});
+$('pauseBtn').onclick=()=>{if(!state.ended){state.paused=!state.paused;updateUI()}};document.querySelectorAll('[data-speed]').forEach(b=>b.onclick=()=>{state.speed=+b.dataset.speed;updateUI()});$('modalButton').onclick=()=>{let fn=modalAction;$('modal').classList.add('hidden');if(fn)fn()};$('helpBtn').onclick=()=>{if(state.ended)return;state.paused=true;modalKind='help';renderModal();$('modal').classList.remove('hidden');modalAction=()=>{state.paused=false;updateUI()};updateUI()};$('language').onchange=e=>setLanguage(e.target.value);$('modalLanguage').onchange=e=>setLanguage(e.target.value);document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(selected){selected=null;updateTools();updateHint()}else if($('modal').classList.contains('hidden')&&!state.ended){state.paused=!state.paused;updateUI()}}if(+e.key>=1&&+e.key<=6&&$('modal').classList.contains('hidden'))selectTool(tools[+e.key-1]);if(e.code==='Space'&&$('modal').classList.contains('hidden')){e.preventDefault();state.paused=!state.paused;updateUI()}});
 function loop(t){let dt=Math.min((t-last)/1000,.05);last=t;update(dt);draw();requestAnimationFrame(loop)}init();requestAnimationFrame(loop);

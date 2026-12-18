@@ -2,6 +2,8 @@
 
 A self-contained, playable desktop browser settlement-building prototype. Open `index.html` in a modern browser, or serve the folder with `python3 -m http.server 8000` and visit the server address. No installation or account is required.
 
+Choose English or Русский in the welcome screen or at the top of the game. Your preference is remembered when browser storage is available.
+
 ## How to play
 
 - Pick one of the six goals (or press **1–6**), then click the corresponding resource or an empty patch of grass. Mark multiple sites to keep the community supplied.
