@@ -98,6 +98,63 @@ public sealed class CampPrototype : MonoBehaviour
     {
         return Mathf.PerlinNoise(x * frequency + offset, z * frequency + offset * .71f);
     }
+    float SoftMask(float inner, float outer, float distance)
+    { return 1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(inner,outer,distance)); }
+    float StreamCenter(int stream, float z)
+    {
+        float offset=(seed%100000)*.001f;
+        float baseX=stream==0?MapSize*.25f:stream==1?MapSize*.53f:MapSize*.77f;
+        float phase=offset+stream*7.1f;
+        return baseX+Mathf.Sin(z*.0033f+phase)*45f+Mathf.Sin(z*.007f+phase)*14f;
+    }
+    Vector2 StreamRange(int stream)
+    { return stream==0?new Vector2(.08f,.72f):stream==1?new Vector2(.18f,.83f):new Vector2(.12f,.65f); }
+    Vector2 LakeCenter(int lake)
+    {
+        int stream=lake==0?0:1;float z=MapSize*(lake==0?.48f:.63f);
+        return new Vector2(StreamCenter(stream,z),z);
+    }
+    float WaterMask(float x,float z)
+    {
+        float result=0f;
+        for(int i=0;i<3;i++){
+            Vector2 range=StreamRange(i);float t=z/MapSize;
+            float ends=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(range.x,range.x+.045f,t)) *
+                (1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(range.y-.045f,range.y,t)));
+            result=Mathf.Max(result,SoftMask(9f,30f,Mathf.Abs(x-StreamCenter(i,z)))*ends);
+        }
+        for(int i=0;i<2;i++){
+            Vector2 c=LakeCenter(i);float radius=i==0?44f:58f;
+            result=Mathf.Max(result,SoftMask(radius,radius+24f,Vector2.Distance(new Vector2(x,z),c)));
+        }
+        return result;
+    }
+    float DryGrassland(float x,float z)
+    {
+        // Small, irregular dry clearings within the same regional landscape.
+        float off=(seed%100000)*.001f;
+        float patch=Noise(x,z,.003f,off+71f);
+        Vector2 p=new Vector2(x,z);
+        float a=SoftMask(80f,340f,Vector2.Distance(p,new Vector2(MapSize*.26f,MapSize*.30f)));
+        float b=SoftMask(70f,300f,Vector2.Distance(p,new Vector2(MapSize*.74f,MapSize*.22f)));
+        return Mathf.Clamp01(Mathf.Max(a,b)*Mathf.Lerp(.65f,1f,patch));
+    }
+    TerrainLayer MakeTerrainLayer(string textureName)
+    {
+        var layer=new TerrainLayer();var tex=Resources.Load<Texture2D>(textureName);
+        layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;layer.tileSize=new Vector2(16,16);return layer;
+    }
+    void ApplyTerrainMaterials(TerrainData data)
+    {
+        data.terrainLayers=new[]{MakeTerrainLayer("ground"),MakeTerrainLayer("dry_grass"),MakeTerrainLayer("cliff")};
+        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,3];
+        for(int z=0;z<res;z++)for(int x=0;x<res;x++){
+            float u=(float)x/(res-1),v=(float)z/(res-1);float dry=DryGrassland(u*MapSize,v*MapSize);
+            float slope=data.GetSteepness(u,v);float rock=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(23f,47f,slope));
+            maps[z,x,0]=(1f-dry)*(1f-rock);maps[z,x,1]=dry*(1f-rock);maps[z,x,2]=rock;
+        }
+        data.SetAlphamaps(0,0,maps);
+    }
     float HeightAt(float x, float z)
     {
         float off = (seed % 100000) * .001f;
@@ -118,12 +175,9 @@ public sealed class CampPrototype : MonoBehaviour
         float ravineX=MapSize*.79f+Mathf.Sin(z*.004f+off)*65f;
         float ravine=1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(12f,70f,Mathf.Abs(x-ravineX)));
         h-=ravine*.065f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.15f,.50f,v));
-        // A meandering channel and a shallow lake in every generation type.
-        float riverX = MapSize*.34f + Mathf.Sin(z*.0029f + off)*105f + Mathf.Sin(z*.008f+off)*25f;
-        float channel = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(22f,85f,Mathf.Abs(x-riverX)));
-        float lake = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(115f,170f,Vector2.Distance(new Vector2(x,z),new Vector2(MapSize*.67f,MapSize*.68f))));
-        float waterLevel = .085f;
-        h = Mathf.Lerp(h, waterLevel-.007f, Mathf.Max(channel,lake));
+        // Several short stream channels and small lakes, rather than one broad river.
+        // The water surface is still a single static level, not a flow simulation.
+        h=Mathf.Lerp(h,.085f-.007f,WaterMask(x,z));
         return Mathf.Clamp01(h);
     }
     void GenerateWorld()
@@ -138,21 +192,31 @@ public sealed class CampPrototype : MonoBehaviour
         var heights = new float[257,257];
         for (int z=0;z<257;z++) for (int x=0;x<257;x++) heights[z,x]=HeightAt(x*MapSize/256f,z*MapSize/256f);
         data.SetHeights(0,0,heights);
-        var layer = new TerrainLayer(); var ground=Resources.Load<Texture2D>("ground"); layer.diffuseTexture=ground!=null?ground:Texture2D.whiteTexture; layer.tileSize=new Vector2(16,16);
-        data.terrainLayers=new[]{layer};
+        ApplyTerrainMaterials(data);
         var terrainObject=Terrain.CreateTerrainGameObject(data); terrain=terrainObject.GetComponent<Terrain>(); terrain.name="Generated terrain"; terrain.heightmapPixelError=5;
         float sea=TerrainHeight*.085f;
         var water=GameObject.CreatePrimitive(PrimitiveType.Plane); water.name="Water level (prototype)"; water.transform.position=new Vector3(MapSize/2f,sea,MapSize/2f); water.transform.localScale=new Vector3(MapSize/10f,1,MapSize/10f); water.GetComponent<Renderer>().sharedMaterial=waterMat; Destroy(water.GetComponent<Collider>()); objects.Add(water);
         camp=Ground(new Vector3(MapSize*.48f,0,MapSize*.45f)); cameraTarget=camp;
-        for(int i=0;i<320;i++)
+        // Cluster woodland and leave the small dry clearings much more open.
+        for(int i=0;i<800;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
             if(p.y<sea+2 || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f) continue;
-            double r=random.NextDouble(); var kind=r<.60?ResourceKind.Wood:r<.80?ResourceKind.Berries:ResourceKind.Stone;
-            CreateNode(kind,p);
+            float dry=DryGrassland(x,z), grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
+            double r=random.NextDouble();
+            if(r < Mathf.Lerp(.80f,.13f,dry)*Mathf.Lerp(.35f,1f,grove)) CreateNode(ResourceKind.Wood,p);
+            else if(r<.82f) CreateNode(ResourceKind.Berries,p);
+            else if(r<.92f) CreateNode(ResourceKind.Stone,p);
         }
-        // A dependable water source at the river's edge.
-        for(int i=0;i<24;i++) { float z=MapSize*(.12f+i*.032f); float off=(seed%100000)*.001f; float x=MapSize*.34f+Mathf.Sin(z*.0029f+off)*105f+Mathf.Sin(z*.008f+off)*25f; CreateNode(ResourceKind.Water,new Vector3(x,sea+.2f,z)); }
+        // Water tasks are placed on the same generated stream centre lines and lakes.
+        for(int stream=0;stream<3;stream++){
+            Vector2 range=StreamRange(stream);
+            for(int i=0;i<12;i++){
+                float z=MapSize*Mathf.Lerp(range.x+.06f,range.y-.06f,(float)i/11f);
+                CreateNode(ResourceKind.Water,new Vector3(StreamCenter(stream,z),sea+.2f,z));
+            }
+        }
+        for(int i=0;i<2;i++){Vector2 lake=LakeCenter(i);CreateNode(ResourceKind.Water,new Vector3(lake.x,sea+.2f,lake.y));}
         for(int i=0;i<10;i++) { Vector3 p=Ground(camp+new Vector3((i%5-2f)*3,0,(i/5)*3)); workers.Add(CreatePerson(p,i)); }
         var campMarker=Primitive(PrimitiveType.Cylinder,camp+Vector3.up*.3f,new Vector3(5,.3f,5),woodMat,"Camp");
         var lineObj=new GameObject("Gathering zone"); outline=lineObj.AddComponent<LineRenderer>(); outline.useWorldSpace=true; outline.positionCount=65; outline.startWidth=2; outline.endWidth=2; outline.sharedMaterial=outlineMat; outline.enabled=false;
@@ -352,7 +416,7 @@ public sealed class CampPrototype : MonoBehaviour
             float w=440,h=340;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
             GUILayout.BeginArea(new Rect(menu.x+24,menu.y+22,w-48,h-44));
             GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · НОВАЯ ИГРА",titleStyle);GUILayout.Space(8);
-            GUILayout.Label("Мир: 2048 × 2048 м. Горы, нагорья, холмы, равнины, низменности, овраги, река и озеро создаются вместе.",labelStyle);
+            GUILayout.Label("Мир: 2048 × 2048 м. Леса, сухие поляны, горы, холмы, овраги, небольшие ручьи и озёра создаются вместе.",labelStyle);
             GUILayout.Space(8);GUILayout.Label("Размер зоны сбора (клетка 8 × 8 м):",labelStyle);
             zoneIndex=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
             GUILayout.Label("Зоны: 128 × 128 / 256 × 256 / 512 × 512 м",labelStyle);
