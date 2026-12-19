@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-F";
+    const string MapVersion = "MAP-2026-12-18-G";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -69,6 +69,7 @@ public sealed class CampPrototype : MonoBehaviour
     readonly float[,] streamProfiles = new float[3,257];
     readonly float[] lakeLevels = new float[2];
     GUIStyle titleStyle, labelStyle, boxStyle;
+    Texture2D minimapTexture;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -318,6 +319,7 @@ public sealed class CampPrototype : MonoBehaviour
         var heights = new float[257,257];
         for (int z=0;z<257;z++) for (int x=0;x<257;x++) heights[z,x]=HeightAt(x*MapSize/256f,z*MapSize/256f);
         data.SetHeights(0,0,heights);
+        BuildMinimap(data);
         ApplyTerrainMaterials(data);
         var terrainObject=Terrain.CreateTerrainGameObject(data); terrain=terrainObject.GetComponent<Terrain>(); terrain.name="Generated terrain"; terrain.heightmapPixelError=5; terrain.basemapDistance=1800f;
         CreateWaterSurfaces();
@@ -515,7 +517,20 @@ public sealed class CampPrototype : MonoBehaviour
             river.Renderer.SetPropertyBlock(river.Properties);
         }
     }
-    bool PointerOverUI(){Vector3 p=Input.mousePosition;return (p.x<310 && p.y>Screen.height-390) || (p.x>=Mathf.Max(320f,(Screen.width-440f)*.5f) && p.x<=Mathf.Max(320f,(Screen.width-440f)*.5f)+440f && p.y>Screen.height-82f);}
+    Rect MinimapRect()
+    {
+        float size=Mathf.Clamp(Screen.width*.20f,140f,220f);
+        return new Rect(Screen.width-size-10f,10f,size,size);
+    }
+    Rect TimelineRect()
+    {
+        Rect map=MinimapRect();return new Rect(map.x,map.yMax+6f,map.width,72f);
+    }
+    bool PointerOverUI()
+    {
+        Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x,Screen.height-p.y);
+        return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint);
+    }
     bool CursorPointOnDragPlane(float height,out Vector3 point)
     {
         var plane=new Plane(Vector3.up,new Vector3(0f,height,0f));
@@ -529,7 +544,7 @@ public sealed class CampPrototype : MonoBehaviour
         Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward,right=Quaternion.Euler(0,yaw,0)*Vector3.right;
         cameraTarget+=(forward*Input.GetAxisRaw("Vertical")+right*Input.GetAxisRaw("Horizontal"))*speed;
         if(Input.GetMouseButton(2)){yaw+=Input.GetAxis("Mouse X")*3;pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*3,25,80);}
-        distance=Mathf.Clamp(distance-Input.mouseScrollDelta.y*distance*.1f,60,900);
+        if(!PointerOverUI())distance=Mathf.Clamp(distance-Input.mouseScrollDelta.y*distance*.1f,60,900);
         ClampCameraTarget();ApplyCameraTransform();
         // A drag begun on the UI cannot move the map. The initial world point
         // stays under the pointer until release, independent of zoom and yaw.
@@ -594,19 +609,69 @@ public sealed class CampPrototype : MonoBehaviour
         if(health<=0){finished=true;success=false;message="Община не справилась. Создайте новый мир и попробуйте снова.";}
         else if(!success&&day>=5&&stocks[ResourceKind.Berries]>=30&&stocks[ResourceKind.Water]>=20){success=true;message="Община пережила первые дни! Можно продолжать игру.";}
     }
+    void BuildMinimap(TerrainData data)
+    {
+        // Static overview regenerated with the world; markers are drawn separately.
+        if(minimapTexture!=null)Destroy(minimapTexture);
+        const int resolution=256;
+        minimapTexture=new Texture2D(resolution,resolution,TextureFormat.RGB24,false);
+        minimapTexture.name="World minimap";minimapTexture.wrapMode=TextureWrapMode.Clamp;
+        var colors=new Color[resolution*resolution];
+        for(int z=0;z<resolution;z++)for(int x=0;x<resolution;x++){
+            float u=(x+.5f)/resolution,v=(z+.5f)/resolution;
+            float wx=u*MapSize,wz=v*MapSize;Vector3 biome=BiomeWeights(wx,wz);
+            Color color=new Color(.24f,.37f,.22f)*biome.x+new Color(.65f,.60f,.37f)*biome.y+new Color(.69f,.56f,.31f)*biome.z;
+            float slope=data.GetSteepness(u,v);
+            color=Color.Lerp(color,new Color(.48f,.48f,.44f),Mathf.InverseLerp(24f,48f,slope));
+            float shade=Mathf.Lerp(.8f,1.15f,data.GetInterpolatedHeight(u,v)/TerrainHeight);
+            color*=shade;color.a=1f;
+            if(WaterMask(wx,wz)>.47f)color=new Color(.25f,.48f,.57f);
+            colors[z*resolution+x]=color;
+        }
+        minimapTexture.SetPixels(colors);minimapTexture.Apply(false,true);
+    }
+    Vector2 MinimapPoint(Rect map,Vector3 world)
+    {
+        return new Vector2(map.x+Mathf.Clamp01(world.x/MapSize)*map.width,map.yMax-Mathf.Clamp01(world.z/MapSize)*map.height);
+    }
+    void DrawMinimap()
+    {
+        Rect map=MinimapRect();GUI.Box(map,GUIContent.none,boxStyle);
+        if(minimapTexture!=null)GUI.DrawTexture(map,minimapTexture,ScaleMode.StretchToFill);
+        GUI.BeginGroup(map);Rect local=new Rect(0,0,map.width,map.height);
+        Color old=GUI.color;
+        if(hasZone){
+            float side=ZoneSizes[zoneIndex]*CellSize;
+            Vector2 topLeft=MinimapPoint(local,new Vector3(zoneX*CellSize,0,zoneZ*CellSize+side));
+            float extent=side/MapSize*local.width;
+            DrawMapOutline(new Rect(topLeft.x,topLeft.y,extent,extent),new Color(1f,.84f,.35f,1f));
+        }
+        Vector2 home=MinimapPoint(local,camp),cameraPoint=MinimapPoint(local,cameraTarget);
+        GUI.color=new Color(1f,.75f,.3f);GUI.DrawTexture(new Rect(home.x-3,home.y-3,6,6),Texture2D.whiteTexture);
+        GUI.color=Color.white;GUI.DrawTexture(new Rect(cameraPoint.x-3,cameraPoint.y-3,6,6),Texture2D.whiteTexture);
+        GUI.color=old;GUI.EndGroup();
+    }
+    void DrawMapOutline(Rect r,Color color)
+    {
+        Color old=GUI.color;GUI.color=color;
+        GUI.DrawTexture(new Rect(r.x,r.y,r.width,2),Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.x,r.yMax-2,r.width,2),Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.x,r.y,2,r.height),Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.xMax-2,r.y,2,r.height),Texture2D.whiteTexture);GUI.color=old;
+    }
+    void OnDestroy(){if(minimapTexture!=null)Destroy(minimapTexture);}
     void DrawSeasonTimeline()
     {
         var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
-        const float width=440f,height=72f,tileWidth=104f;
-        float left=Mathf.Max(320f,(Screen.width-width)*.5f);
-        Rect panel=new Rect(left,10,width,height);GUI.Box(panel,GUIContent.none,boxStyle);
+        Rect panel=TimelineRect();float width=panel.width;const float tileWidth=92f;
+        GUI.Box(panel,GUIContent.none,boxStyle);
         GUI.BeginGroup(panel);
-        var info=new GUIStyle(labelStyle){alignment=TextAnchor.MiddleCenter,fontSize=12,fontStyle=FontStyle.Bold};
+        var info=new GUIStyle(labelStyle){alignment=TextAnchor.MiddleCenter,fontSize=11,fontStyle=FontStyle.Bold};
         GUI.Label(new Rect(0,3,width,21),"ГОД "+calendar.Year+"  ·  ДЕНЬ "+day+"  ·  "+SeasonCalendar.Names[calendar.SeasonIndex],info);
         Rect track=new Rect(9,28,width-18,34);GUI.BeginGroup(track);
         float center=track.width*.5f,scroll=calendar.AbsoluteSeason+calendar.SeasonProgress;
         int first=Mathf.Max(0,calendar.AbsoluteSeason-3),last=calendar.AbsoluteSeason+3;
-        var card=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,fontSize=11,fontStyle=FontStyle.Bold};
+        var card=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,fontSize=10,fontStyle=FontStyle.Bold};
         var previous=GUI.color;
         for(int i=first;i<=last;i++){
             float x=center+(i-scroll)*tileWidth;
@@ -633,6 +698,7 @@ public sealed class CampPrototype : MonoBehaviour
             if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
             GUILayout.EndArea();return;
         }
+        DrawMinimap();
         DrawSeasonTimeline();
         GUI.Box(new Rect(10,10,300,380),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,360));
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);

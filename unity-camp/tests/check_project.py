@@ -24,13 +24,16 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-F' in script
+assert 'MAP-2026-12-18-G' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
 assert 'MakeTerrainLayer("steppe_soil")' in script and 'MakeTerrainLayer("savanna_soil")' in script and 'MakeTerrainLayer("cliff")' in script
 assert 'UpdateRiverSimulation' in script and 'new RiverFlow(' in script
 assert 'DrawSeasonTimeline' in script and 'new SeasonCalendar(' in script
+assert 'BuildMinimap(data)' in script and 'DrawMinimap()' in script
+assert 'MinimapRect().Contains(guiPoint)' in script and 'TimelineRect().Contains(guiPoint)' in script
+assert 'map.yMax+6f' in script and 'Destroy(minimapTexture)' in script
 assert (root / 'Assets/Scripts/SeasonCalendar.cs').is_file()
 assert (root / 'Assets/Editor/SeasonCalendarCheck.cs').is_file()
 assert (root / 'Assets/Scripts/RiverFlow.cs').is_file()
