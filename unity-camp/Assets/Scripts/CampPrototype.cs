@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-J";
+    const string MapVersion = "MAP-2026-12-18-K";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -42,6 +42,8 @@ public sealed class CampPrototype : MonoBehaviour
         public Transform LeftArm, RightArm, LeftLeg, RightLeg;
         public float HeightOffset, Phase;
         public bool Child;
+        public string PortraitGroup;
+        public int PortraitIndex, DisplayNumber;
     }
     readonly List<ResourceNode> nodes = new List<ResourceNode>();
     readonly List<Worker> workers = new List<Worker>();
@@ -70,6 +72,9 @@ public sealed class CampPrototype : MonoBehaviour
     readonly float[] lakeLevels = new float[2];
     GUIStyle titleStyle, labelStyle, boxStyle;
     Texture2D minimapTexture;
+    readonly Dictionary<string,Texture2D> portraitPages=new Dictionary<string,Texture2D>();
+    bool populationExpanded;
+    Vector2 populationScroll;
     readonly Dictionary<Material,Material> seasonalLeafMaterials=new Dictionary<Material,Material>();
     readonly Dictionary<Material,Color> seasonalLeafBaseColors=new Dictionary<Material,Color>();
     readonly Dictionary<Material,Color> seasonalBarkBaseColors=new Dictionary<Material,Color>();
@@ -368,7 +373,7 @@ public sealed class CampPrototype : MonoBehaviour
         seasonalTimer=0f;snowClock=0f;lastSnowStep=-1;
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
-        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;
+        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
         PrepareWaterProfiles();
         var heights = new float[257,257];
@@ -487,7 +492,13 @@ public sealed class CampPrototype : MonoBehaviour
             ModelPart(leg,"Calf",bodyMesh,skinMat,new Vector3(0,-.53f,0),new Vector3(.13f,.34f,.14f));
             ModelPart(leg,"Foot",bodyMesh,skinMat,new Vector3(0,-.72f,.055f),new Vector3(.12f,.09f,.24f));
         }
-        return new Worker{Visual=body,Home=p,Child=child,HeightOffset=scale,Phase=variant*.55f,LeftArm=leftArm,RightArm=rightArm,LeftLeg=leftLeg,RightLeg=rightLeg};
+        string group=child?(variant%2==0?"boy":"girl"):(variant%2==0?"man":"woman");
+        int ordinal=0;foreach(var resident in workers)if(resident.PortraitGroup==group)ordinal++;
+        int capacity=child?200:300;
+        int portrait=(ordinal*2+(elder?1:0))%capacity;
+        return new Worker{Visual=body,Home=p,Child=child,HeightOffset=scale,Phase=variant*.55f,
+            LeftArm=leftArm,RightArm=rightArm,LeftLeg=leftLeg,RightLeg=rightLeg,
+            PortraitGroup=group,PortraitIndex=portrait,DisplayNumber=workers.Count+1};
     }
     void AnimateWorker(Worker w,bool moving,float dt)
     {
@@ -594,7 +605,8 @@ public sealed class CampPrototype : MonoBehaviour
     bool PointerOverUI()
     {
         Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x,Screen.height-p.y);
-        return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint);
+        return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
+            ||PopulationTabRect().Contains(guiPoint)||(populationExpanded&&PopulationPanelRect().Contains(guiPoint));
     }
     bool CursorPointOnDragPlane(float height,out Vector3 point)
     {
@@ -839,6 +851,43 @@ public sealed class CampPrototype : MonoBehaviour
             float size=2f+(i%3);GUI.DrawTexture(new Rect(x,y,size,size),Texture2D.whiteTexture);
         }GUI.color=previous;
     }
+    Rect PopulationTabRect(){return new Rect(10,396,144,31);}
+    Rect PopulationPanelRect()
+    {
+        float height=Mathf.Max(50f,Mathf.Min(420f,Screen.height-440f));
+        return new Rect(10,432,265,height);
+    }
+    void DrawPopulation()
+    {
+        if(GUI.Button(PopulationTabRect(),(populationExpanded?"▼":"▶")+" ЖИТЕЛИ  "+workers.Count))populationExpanded=!populationExpanded;
+        if(!populationExpanded)return;
+        Rect panel=PopulationPanelRect();GUI.Box(panel,GUIContent.none,boxStyle);
+        const float rowHeight=64f;
+        Rect viewport=new Rect(panel.x+5,panel.y+5,panel.width-10,panel.height-10);
+        Rect content=new Rect(0,0,viewport.width-20,workers.Count*rowHeight);
+        populationScroll=GUI.BeginScrollView(viewport,populationScroll,content);
+        for(int i=0;i<workers.Count;i++){
+            Worker resident=workers[i];Rect row=new Rect(0,i*rowHeight,content.width,rowHeight-2);
+            GUI.Box(row,GUIContent.none,boxStyle);
+            DrawPortrait(resident,new Rect(row.x+5,row.y+4,54,54));
+            string description=resident.PortraitGroup=="man"?"Мужчина":resident.PortraitGroup=="woman"?"Женщина":resident.PortraitGroup=="boy"?"Мальчик":"Девочка";
+            GUI.Label(new Rect(row.x+67,row.y+9,row.width-70,44),"Житель "+resident.DisplayNumber+"\n"+description,labelStyle);
+        }
+        GUI.EndScrollView();
+    }
+    void DrawPortrait(Worker resident,Rect frame)
+    {
+        GUI.Box(frame,GUIContent.none,boxStyle);
+        int page=resident.PortraitIndex/100,slot=resident.PortraitIndex%100;
+        string key=resident.PortraitGroup+"_"+page.ToString("00");Texture2D texture;
+        if(!portraitPages.TryGetValue(key,out texture)){
+            texture=Resources.Load<Texture2D>("Portraits/"+key);portraitPages[key]=texture;
+            if(texture==null)Debug.LogWarning("Не найден атлас портретов: "+key);
+        }
+        if(texture==null)return;
+        float cell=.1f;Rect uv=new Rect((slot%10)*cell,1f-(slot/10+1)*cell,cell,cell);
+        GUI.DrawTextureWithTexCoords(new Rect(frame.x+2,frame.y+2,frame.width-4,frame.height-4),texture,uv);
+    }
     void DrawSeasonTimeline()
     {
         var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
@@ -894,5 +943,6 @@ public sealed class CampPrototype : MonoBehaviour
         GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;if(GUILayout.Button("В меню"))inMenu=true;GUILayout.EndHorizontal();
         GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
+        DrawPopulation();
     }
 }

@@ -24,13 +24,19 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-J' in script
+assert 'MAP-2026-12-18-K' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
 assert 'MakeTerrainLayer("steppe_soil")' in script and 'MakeTerrainLayer("savanna_soil")' in script and 'MakeTerrainLayer("cliff")' in script
 assert 'UpdateRiverSimulation' in script and 'new RiverFlow(' in script
 assert 'DrawSeasonTimeline' in script and 'new SeasonCalendar(' in script
+assert 'DrawPopulation()' in script and 'workers.Count*rowHeight' in script
+assert 'resident.PortraitGroup' in script and 'GUI.DrawTextureWithTexCoords' in script
+assert 'PopulationTabRect().Contains(guiPoint)' in script
+for group, pages in (('man', 3), ('woman', 3), ('boy', 2), ('girl', 2)):
+    for page in range(pages):
+        assert (root / 'Assets/Resources/Portraits' / f'{group}_{page:02}.jpg').is_file()
 assert 'UpdateSeasonVisuals' in script and 'ApplySnowToGround' in script
 assert 'MountainMass(' in script and 'PermanentSnow(' in script
 assert 'seasonalGroundBase[z,x,4]*(1f-snow)+snow' in script
