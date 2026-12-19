@@ -24,7 +24,7 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-Q' in script
+assert 'MAP-2026-12-18-R' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -42,6 +42,8 @@ assert (root / 'Assets/Editor/CampSaveCheck.cs').is_file()
 assert 'PlaceConstruction(' in script and 'UpdateBuilder(' in script and 'DrawConstruction()' in script
 assert 'StartUpgrade(' in script and 'AdvanceEra()' in script and 'MakeEraBuilding(' in script
 assert 'MakeUtilityBuilding(' in script and 'HasCompletedBuilding(' in script
+assert 'ApplySurfaceNormal(' in script and 'layer.normalMapTexture=normal' in script
+assert 'ShelterRadius(' in script and 'ribMesh.CombineMeshes' in script
 assert 'MakeOutdoorWorkplace(' in script and 'ConstructionRules.HaulBonus(' in script
 assert 'b.type>ConstructionRules.MaxBuildingType' in script
 assert 'CountBuildings(2,era)' in script and 'CountBuildings(3,era)' in script

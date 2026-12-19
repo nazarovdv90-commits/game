@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-Q";
+    const string MapVersion = "MAP-2026-12-18-R";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -149,8 +149,10 @@ public sealed class CampPrototype : MonoBehaviour
         if(skin!=null) {skin.wrapMode=TextureWrapMode.Repeat;skinMat.mainTexture=skin;}
         if(hide!=null) {hide.wrapMode=TextureWrapMode.Repeat;humanMat.mainTexture=hide;humanMat.color=Color.white;}
         var bark = LoadNatureTexture("bark"); var needles = LoadNatureTexture("foliage");
-        if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; }
-        if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; }
+        if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; ApplySurfaceNormal(woodMat,bark.name=="bark_atlas"?"bark_atlas":"bark"); }
+        var rockTexture=Resources.Load<Texture2D>("alpine_rock");
+        if(rockTexture!=null){rockTexture.wrapMode=TextureWrapMode.Repeat;rockMat.mainTexture=rockTexture;rockMat.color=Color.white;ApplySurfaceNormal(rockMat,"alpine_rock");}
+        if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; ApplySurfaceNormal(grassMat,needles.name=="foliage_atlas"?"foliage_atlas":"foliage"); }
         shelterThatchMat=Mat(Color.white);shelterHideMat=Mat(Color.white);
         daubMat=NatureMaterial("house_daub");brickMat=NatureMaterial("house_brick");
         stoneWallMat=NatureMaterial("house_stone");concreteMat=NatureMaterial("house_concrete");
@@ -159,6 +161,7 @@ public sealed class CampPrototype : MonoBehaviour
         var thatch=Resources.Load<Texture2D>("shelter_thatch");var shelterHide=Resources.Load<Texture2D>("shelter_hide");
         if(thatch!=null){thatch.wrapMode=TextureWrapMode.Repeat;shelterThatchMat.mainTexture=thatch;}
         if(shelterHide!=null){shelterHide.wrapMode=TextureWrapMode.Repeat;shelterHideMat.mainTexture=shelterHide;}
+        ApplySurfaceNormal(shelterThatchMat,"shelter_thatch");ApplySurfaceNormal(shelterHideMat,"shelter_hide");
         fallenLeavesMat=Mat(new Color(.53f,.36f,.13f));flowersMat=Mat(new Color(.98f,.72f,.78f));
         outlineMat = new Material(Shader.Find("Sprites/Default")); outlineMat.color = new Color(1f,.83f,.39f,1f);
     }
@@ -167,7 +170,19 @@ public sealed class CampPrototype : MonoBehaviour
         var m=Mat(Color.white);var texture=Resources.Load<Texture2D>(name);
         if(texture!=null){texture.wrapMode=TextureWrapMode.Repeat;m.mainTexture=texture;}
         else Debug.LogWarning("Не найдена текстура здания: "+name);
-        return m;
+        ApplySurfaceNormal(m,name);return m;
+    }
+    void ApplySurfaceNormal(Material material,string name)
+    {
+        // Normal maps are estimated from albedo, not measured PBR scans.
+        if(material.HasProperty("_Metallic"))material.SetFloat("_Metallic",0f);
+        if(material.HasProperty("_Glossiness"))material.SetFloat("_Glossiness",.12f);
+        if(!material.HasProperty("_BumpMap"))return;
+        var normal=Resources.Load<Texture2D>("SurfaceNormals/"+name+"_normal");
+        if(normal==null){Debug.LogWarning("Не найдена карта рельефа материала: "+name);return;}
+        normal.wrapMode=TextureWrapMode.Repeat;material.SetTexture("_BumpMap",normal);
+        if(material.HasProperty("_BumpScale"))material.SetFloat("_BumpScale",.45f);
+        material.EnableKeyword("_NORMALMAP");
     }
     Texture2D LoadNatureTexture(string name)
     {
@@ -275,6 +290,9 @@ public sealed class CampPrototype : MonoBehaviour
         var tex=atlas!=null?atlas:Resources.Load<Texture2D>(textureName);
         if(tex==null){terrainTexturesReady=false;Debug.LogWarning("Не найдена текстура рельефа: Resources/"+textureName);}
         layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;
+        string normalName=textureName+(atlas!=null?"_atlas":"");
+        var normal=Resources.Load<Texture2D>("SurfaceNormals/"+normalName+"_normal");
+        if(normal!=null){normal.wrapMode=TextureWrapMode.Repeat;layer.normalMapTexture=normal;layer.normalScale=.45f;}
         layer.diffuseRemapMin=Vector4.zero;
         layer.diffuseRemapMax=tex!=null?Vector4.one:(textureName=="forest_floor"?new Vector4(.26f,.43f,.20f,1f):new Vector4(.54f,.48f,.34f,1f));
         layer.metallic=0;layer.smoothness=0;layer.tileSize=atlas!=null?new Vector2(56,56):new Vector2(14,14);return layer;
@@ -919,16 +937,17 @@ public sealed class CampPrototype : MonoBehaviour
         // A reconstruction-inspired stylized brush or hide structure, not an
         // exact archaeological reconstruction or a photorealistic asset.
         var root=new GameObject(type==0?"Brush shelter":"Hide shelter");root.transform.position=position;objects.Add(root);
-        const int sides=20,rings=8;float radius=type==0?5f:4.2f,height=type==0?5.5f:4.3f;
+        const int sides=32,rings=12;float radius=type==0?5f:4.2f,height=type==0?5.5f:4.3f;
         var vertices=new Vector3[(sides+1)*(rings+1)];var uv=new Vector2[vertices.Length];var triangles=new List<int>();
         for(int y=0;y<=rings;y++)for(int x=0;x<=sides;x++){
-            float t=(float)y/rings,a=(float)x/sides*Mathf.PI*2f,r=radius*Mathf.Sqrt(1f-t*t);
-            vertices[y*(sides+1)+x]=new Vector3(Mathf.Cos(a)*r,height*t,Mathf.Sin(a)*r);
+            float t=(float)y/rings,a=(float)x/sides*Mathf.PI*2f;
+            float r=ShelterRadius(radius,t,a,position);
+            vertices[y*(sides+1)+x]=new Vector3(Mathf.Cos(a)*r,height*t,Mathf.Sin(a)*r*.87f);
             uv[y*(sides+1)+x]=new Vector2((float)x/sides*3,t*2);
         }
         for(int y=0;y<rings;y++)for(int x=0;x<sides;x++){
             // Opening at the front; absence of geometry permits a real doorway.
-            if(y<4&&(x==14||x==15))continue;
+            if(y<6&&(x==23||x==24))continue;
             int a=y*(sides+1)+x,b=a+sides+1;
             triangles.Add(a);triangles.Add(b);triangles.Add(a+1);
             triangles.Add(a+1);triangles.Add(b);triangles.Add(b+1);
@@ -937,14 +956,31 @@ public sealed class CampPrototype : MonoBehaviour
         var roof=new GameObject("Shelter covering");roof.transform.SetParent(root.transform,false);
         roof.AddComponent<MeshFilter>().sharedMesh=mesh;roof.AddComponent<MeshRenderer>().sharedMaterial=type==0?shelterThatchMat:shelterHideMat;
         var snow=roof.AddComponent<SeasonSnowRoof>();snow.SetSnow(snowAmount);
-        for(int i=0;i<8;i++){
-            float a=i*Mathf.PI*2f/8f;
-            Vector3 lower=position+new Vector3(Mathf.Cos(a)*radius*.95f,.12f,Mathf.Sin(a)*radius*.95f);
-            Vector3 upper=position+Vector3.up*(height*.95f);Vector3 mid=(lower+upper)*.5f;
-            var pole=Primitive(PrimitiveType.Cylinder,mid,new Vector3(.23f,Vector3.Distance(lower,upper)*.5f,.23f),woodMat,"Shelter pole");
-            pole.transform.rotation=Quaternion.FromToRotation(Vector3.up,upper-lower);pole.transform.SetParent(root.transform,true);
+        // Combine curved ribs into one mesh to keep renderer count bounded.
+        var template=GameObject.CreatePrimitive(PrimitiveType.Cylinder);template.SetActive(false);
+        var cylinder=template.GetComponent<MeshFilter>().sharedMesh;var parts=new List<CombineInstance>();
+        for(int i=0;i<10;i++){
+            float a=i*Mathf.PI*2f/10f;
+            for(int segment=0;segment<3;segment++){
+                float t0=segment*.27f,t1=(segment+1)*.27f;
+                float r0=ShelterRadius(radius,t0,a,position)*1.015f,r1=ShelterRadius(radius,t1,a,position)*1.015f;
+                Vector3 lower=new Vector3(Mathf.Cos(a)*r0,height*t0,Mathf.Sin(a)*r0*.87f);
+                Vector3 upper=new Vector3(Mathf.Cos(a)*r1,height*t1,Mathf.Sin(a)*r1*.87f);
+                parts.Add(new CombineInstance{mesh=cylinder,transform=Matrix4x4.TRS((lower+upper)*.5f,
+                    Quaternion.FromToRotation(Vector3.up,upper-lower),new Vector3(.15f,Vector3.Distance(lower,upper)*.5f,.15f))});
+            }
         }
+        var ribMesh=new Mesh();ribMesh.name="Shelter branch frame";ribMesh.CombineMeshes(parts.ToArray(),true,true);buildingMeshes.Add(ribMesh);Destroy(template);
+        var frame=new GameObject("Shelter branch frame");frame.transform.SetParent(root.transform,false);
+        frame.AddComponent<MeshFilter>().sharedMesh=ribMesh;frame.AddComponent<MeshRenderer>().sharedMaterial=woodMat;
         return root;
+    }
+    float ShelterRadius(float radius,float t,float angle,Vector3 position)
+    {
+        // Small deterministic unevenness, with no extra RNG calls when loading a world.
+        float phase=position.x*.013f+position.z*.007f;
+        float variation=1f+.04f*Mathf.Sin(5f*angle+phase)*Mathf.Sin(Mathf.PI*t)+.02f*Mathf.Sin(9f*angle+phase);
+        return radius*Mathf.Sqrt(Mathf.Max(0f,1f-t*t))*variation;
     }
     void UpdateDemography()
     {
