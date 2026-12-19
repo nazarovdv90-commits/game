@@ -33,6 +33,15 @@ public sealed class RiverFlow
         float total = 0f; for (int i = 0; i < flux.Length; i++) total += flux[i];
         return total / flux.Length;
     }
+    public float[] CopyDepth(){return (float[])depth.Clone();}
+    public float[] CopyFlux(){return (float[])flux.Clone();}
+    public void Restore(float[] savedDepth,float[] savedFlux)
+    {
+        if(savedDepth==null||savedFlux==null||savedDepth.Length!=depth.Length||savedFlux.Length!=flux.Length)throw new ArgumentException("Invalid flow state.");
+        foreach(float value in savedDepth)if(float.IsNaN(value)||float.IsInfinity(value)||value<0f)throw new ArgumentException("Invalid depth.");
+        foreach(float value in savedFlux)if(float.IsNaN(value)||float.IsInfinity(value))throw new ArgumentException("Invalid flux.");
+        Array.Copy(savedDepth,depth,depth.Length);Array.Copy(savedFlux,flux,flux.Length);
+    }
     public void Step(float dt)
     {
         if (dt <= 0f) return;

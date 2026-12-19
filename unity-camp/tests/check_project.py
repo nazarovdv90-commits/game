@@ -24,7 +24,7 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-M' in script
+assert 'MAP-2026-12-18-N' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -33,6 +33,12 @@ assert 'UpdateRiverSimulation' in script and 'new RiverFlow(' in script
 assert 'DrawSeasonTimeline' in script and 'new SeasonCalendar(' in script
 assert 'DrawPopulation()' in script and 'workers.Count*rowHeight' in script
 assert 'UpdateDemography()' in script and 'DrawResidentPanel()' in script
+assert 'CaptureSave()' in script and 'LoadGame()' in script and 'SaveGame(' in script
+assert 'Application.persistentDataPath' in script and 'startedUtcTicks' in script
+assert 'random.State=data.randomState' in script and 'Flow.Restore(' in script
+assert (root / 'Assets/Scripts/CampSaveData.cs').is_file()
+assert (root / 'Assets/Scripts/WorldRandom.cs').is_file()
+assert (root / 'Assets/Editor/CampSaveCheck.cs').is_file()
 assert 'PlaceConstruction(' in script and 'UpdateBuilder(' in script and 'DrawConstruction()' in script
 assert 'ConstructionRules.CanAfford' in script and 'ConstructionRules.SiteAllowed' in script
 assert 'SeasonSnowRoof' in script and 'buildingMode<0' in script

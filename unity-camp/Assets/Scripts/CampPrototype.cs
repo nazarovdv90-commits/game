@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -7,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-M";
+    const string MapVersion = "MAP-2026-12-18-N";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -51,7 +52,7 @@ public sealed class CampPrototype : MonoBehaviour
         public float HeightOffset, Phase;
         public bool Child;
         public string PortraitGroup;
-        public int PortraitIndex, DisplayNumber;
+        public int PortraitIndex, DisplayNumber, ModelVariant;
         public Demography.Person Person;
         public GameObject PregnancyMarker;
         public Building BuildTarget;
@@ -70,7 +71,8 @@ public sealed class CampPrototype : MonoBehaviour
     Camera cam;
     Light sun;
     LineRenderer outline;
-    System.Random random;
+    WorldRandom random;
+    long startedUtcTicks;float autoSaveTimer;bool confirmNew;string saveStatus="";
     int seed, zoneIndex = 1, day = 1, health = 3;
     int zoneX, zoneZ;
     bool inMenu = true, hasZone, paused, finished, success, terrainTexturesReady;
@@ -393,7 +395,7 @@ public sealed class CampPrototype : MonoBehaviour
         seasonalLeafMaterials.Clear();seasonalLeafBaseColors.Clear();seasonalBarkBaseColors.Clear();seasonalFallbackCrowns.Clear();fallbackCrownScales.Clear();leafCarpets.Clear();leafCarpetScales.Clear();snowRoofs.Clear();
         seasonalTimer=0f;snowClock=0f;lastSnowStep=-1;
         foreach(var mesh in buildingMeshes)if(mesh!=null)Destroy(mesh);buildingMeshes.Clear();buildings.Clear();buildingMode=-1;constructionExpanded=false;
-        nodes.Clear(); workers.Clear(); random = new System.Random(seed);
+        nodes.Clear(); workers.Clear(); random = new WorldRandom(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
         day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
@@ -526,7 +528,7 @@ public sealed class CampPrototype : MonoBehaviour
         marker.transform.SetParent(body,true);marker.SetActive(false);
         return new Worker{Visual=body,Home=p,Child=child,HeightOffset=scale,Phase=variant*.55f,
             LeftArm=leftArm,RightArm=rightArm,LeftLeg=leftLeg,RightLeg=rightLeg,
-            PortraitGroup=group,PortraitIndex=portrait,DisplayNumber=workers.Count+1,Person=person,PregnancyMarker=marker};
+            PortraitGroup=group,PortraitIndex=portrait,DisplayNumber=workers.Count+1,ModelVariant=variant,Person=person,PregnancyMarker=marker};
     }
     void AnimateWorker(Worker w,bool moving,float dt)
     {
@@ -596,12 +598,13 @@ public sealed class CampPrototype : MonoBehaviour
             RaycastHit hit; if(Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition),out hit,5000f) && hit.collider.GetComponent<TerrainCollider>()!=null) SetZone(hit.point);
         }
         if(Input.GetKeyDown(KeyCode.Escape)){if(buildingMode>=0){buildingMode=-1;message="Строительство отменено.";}else paused=!paused;}
-        if(paused||finished) return;
+        if(paused||finished){autoSaveTimer+=Time.unscaledDeltaTime;if(autoSaveTimer>=30f){autoSaveTimer=0f;SaveGame(false);}return;}
         float dt=Time.deltaTime; dayTime+=dt;
         UpdateRiverSimulation(dt);
         snowClock+=dt;seasonalTimer+=dt;if(seasonalTimer>=1f){seasonalTimer=0f;UpdateSeasonVisuals(false);}
         foreach(var worker in workers) UpdateWorker(worker,dt);
         if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
+        autoSaveTimer+=Time.unscaledDeltaTime;if(autoSaveTimer>=30f){autoSaveTimer=0f;SaveGame(false);}
     }
     void UpdateRiverSimulation(float dt)
     {
@@ -1038,7 +1041,7 @@ public sealed class CampPrototype : MonoBehaviour
         for(int i=0;i<3;i++)if(layers[i]!=null)layers[i].diffuseRemapMax=new Vector4(groundTint.r,groundTint.g,groundTint.b,1f);
         int snowStep=Mathf.RoundToInt(snowAmount*20f);
         if(force||snowStep!=lastSnowStep){ApplySnowToGround(snowStep/20f);lastSnowStep=snowStep;}
-        // Buildings do not yet exist. A future roof with SeasonSnowRoof is discovered automatically.
+        // Roof components are discovered for both new and restored structures.
         snowRoofs.Clear();snowRoofs.AddRange(FindObjectsOfType<SeasonSnowRoof>());
         foreach(var roof in snowRoofs)if(roof!=null)roof.SetSnow(snowAmount);
     }
@@ -1165,12 +1168,108 @@ public sealed class CampPrototype : MonoBehaviour
         GUI.color=new Color(1f,.84f,.43f,1f);GUI.DrawTexture(new Rect(center-1f,0,2f,34f),Texture2D.whiteTexture);
         GUI.color=previous;GUI.EndGroup();GUI.EndGroup();
     }
+    string SavePath{get{return Path.Combine(Application.persistentDataPath,"camp-save-v1.json");}}
+    int PersonIndex(Demography.Person p)
+    {if(p==null)return -1;for(int i=0;i<workers.Count;i++)if(workers[i].Person==p)return i;return -1;}
+    CampSaveData CaptureSave()
+    {
+        var data=new CampSaveData{seed=seed,day=day,dayTime=dayTime,health=health,zoneIndex=zoneIndex,zoneX=zoneX,zoneZ=zoneZ,hasZone=hasZone,
+            paused=paused,finished=finished,success=success,yaw=yaw,pitch=pitch,distance=distance,cameraTarget=cameraTarget,
+            startedUtcTicks=startedUtcTicks,randomState=random.State,stocks=new[]{stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]},
+            nodeAmounts=new int[nodes.Count],residents=new SavedResident[workers.Count],buildings=new SavedBuilding[buildings.Count],rivers=new SavedRiver[riverViews.Count]};
+        for(int i=0;i<nodes.Count;i++)data.nodeAmounts[i]=nodes[i].Amount;
+        for(int i=0;i<buildings.Count;i++){var b=buildings[i];data.buildings[i]=new SavedBuilding{position=b.Position,type=b.Type,work=b.Work,complete=b.Complete};}
+        for(int i=0;i<riverViews.Count;i++)data.rivers[i]=new SavedRiver{depth=riverViews[i].Flow.CopyDepth(),flux=riverViews[i].Flow.CopyFlux()};
+        for(int i=0;i<workers.Count;i++){
+            var w=workers[i];var p=w.Person;
+            data.residents[i]=new SavedResident{position=w.Visual.position,home=w.Home,female=p.Female,child=w.Child,displayNumber=w.DisplayNumber,
+                portraitIndex=w.PortraitIndex,portraitGroup=w.PortraitGroup,modelVariant=w.ModelVariant,birthDay=p.BirthDay,intelligence=p.Intelligence,strength=p.Strength,dexterity=p.Dexterity,fertility=p.Fertility,
+                mother=PersonIndex(p.Mother),father=PersonIndex(p.Father),pregnancyFather=PersonIndex(p.PregnancyFather),dueDay=p.DueDay,nextPregnancyDay=p.NextPregnancyDay,diseases=(int[])p.Diseases.Clone(),
+                target=w.Target==null?-1:nodes.IndexOf(w.Target),buildTarget=w.BuildTarget==null?-1:buildings.IndexOf(w.BuildTarget),returning=w.Returning,heightOffset=w.HeightOffset,phase=w.Phase,work=w.Work};
+        }return data;
+    }
+    bool SaveGame(bool announce)
+    {
+        if(inMenu||terrain==null||random==null||startedUtcTicks<=0)return false;
+        try{
+            string path=SavePath,tmp=path+".tmp",backup=path+".bak";
+            Directory.CreateDirectory(Application.persistentDataPath);
+            File.WriteAllText(tmp,JsonUtility.ToJson(CaptureSave()));
+            if(File.Exists(path)){
+                try{File.Replace(tmp,path,backup);}
+                catch(PlatformNotSupportedException){File.Copy(path,backup,true);File.Copy(tmp,path,true);File.Delete(tmp);}
+            }else File.Move(tmp,path);
+            saveStatus="";if(announce)message="Игра сохранена.";return true;
+        }catch(Exception e){saveStatus="Не удалось сохранить: "+e.Message;message=saveStatus;Debug.LogError(saveStatus);return false;}
+    }
+    void OnApplicationPause(bool isPaused){if(isPaused&&!inMenu)SaveGame(false);}
+    void OnApplicationQuit(){if(!inMenu)SaveGame(false);}
+    static bool ValidIndex(int i,int count){return i>=-1&&i<count;}
+    void ValidateSave(CampSaveData s)
+    {
+        if(s==null||s.version!=1||s.seed<=0||s.day<1||s.zoneIndex<0||s.zoneIndex>=ZoneSizes.Length||s.startedUtcTicks<=0||s.randomState==0||
+           s.stocks==null||s.stocks.Length!=4||s.nodeAmounts==null||s.residents==null||s.residents.Length>Demography.PopulationLimit||s.buildings==null||s.rivers==null)
+            throw new InvalidDataException("Неподдерживаемый или повреждённый файл сохранения.");
+        if(s.startedUtcTicks>DateTime.MaxValue.Ticks||float.IsNaN(s.dayTime)||float.IsInfinity(s.dayTime)||s.dayTime<0f||s.dayTime>=DaySeconds)
+            throw new InvalidDataException("Некорректная дата или время.");
+        foreach(int stock in s.stocks)if(stock<0)throw new InvalidDataException("Некорректные запасы.");
+        foreach(int amount in s.nodeAmounts)if(amount<0)throw new InvalidDataException("Некорректный ресурс.");
+        foreach(var b in s.buildings)if(b==null||b.type<0||b.type>1||float.IsNaN(b.work)||float.IsInfinity(b.work)||b.work<0)throw new InvalidDataException("Некорректная постройка.");
+        foreach(var w in s.residents){
+            if(w==null||w.modelVariant<0||w.modelVariant>9||w.portraitIndex<0||w.portraitIndex>=300||
+               (w.portraitGroup!="man"&&w.portraitGroup!="woman"&&w.portraitGroup!="boy"&&w.portraitGroup!="girl")||
+               float.IsNaN(w.heightOffset)||float.IsInfinity(w.heightOffset)||w.heightOffset<=0||
+               w.diseases==null||w.diseases.Length!=2||w.intelligence<1||w.intelligence>100||w.strength<1||w.strength>100||
+               w.dexterity<1||w.dexterity>100||w.fertility<1||w.fertility>10||!ValidIndex(w.mother,s.residents.Length)||!ValidIndex(w.father,s.residents.Length)||
+               !ValidIndex(w.pregnancyFather,s.residents.Length)||!ValidIndex(w.target,s.nodeAmounts.Length)||!ValidIndex(w.buildTarget,s.buildings.Length))throw new InvalidDataException("Некорректный житель.");
+            foreach(int d in w.diseases)if(d<0||d>=Demography.DiseaseNames.Length)throw new InvalidDataException("Некорректное состояние жителя.");
+        }
+    }
+    void LoadGame()
+    {
+        try{
+            var data=JsonUtility.FromJson<CampSaveData>(File.ReadAllText(SavePath));ValidateSave(data);
+            seed=data.seed;GenerateWorld();
+            if(nodes.Count!=data.nodeAmounts.Length||riverViews.Count!=data.rivers.Length)throw new InvalidDataException("Мир не совпадает с версией генератора.");
+            foreach(var w in workers)if(w.Visual!=null)Destroy(w.Visual.gameObject);workers.Clear();
+            day=data.day;dayTime=data.dayTime;health=data.health;zoneIndex=data.zoneIndex;paused=data.paused;finished=data.finished;success=data.success;
+            startedUtcTicks=data.startedUtcTicks;yaw=data.yaw;pitch=data.pitch;distance=data.distance;cameraTarget=data.cameraTarget;
+            stocks[ResourceKind.Berries]=data.stocks[0];stocks[ResourceKind.Water]=data.stocks[1];stocks[ResourceKind.Wood]=data.stocks[2];stocks[ResourceKind.Stone]=data.stocks[3];
+            for(int i=0;i<nodes.Count;i++){nodes[i].Amount=data.nodeAmounts[i];nodes[i].Reserved=false;if(nodes[i].Visual!=null)nodes[i].Visual.SetActive(nodes[i].Amount>0);}
+            for(int i=0;i<data.buildings.Length;i++){
+                var saved=data.buildings[i];var b=new Building{Position=saved.position,Type=saved.type,Work=saved.work,Complete=saved.complete};
+                if(b.Complete)b.Structure=MakeShelter(b.Position,b.Type);
+                else b.Site=Primitive(PrimitiveType.Cylinder,b.Position+Vector3.up*.12f,new Vector3(9f,.10f,9f),outlineMat,"Construction site");
+                buildings.Add(b);
+            }
+            foreach(var saved in data.residents){
+                var w=CreatePerson(saved.position,saved.modelVariant);w.Person=new Demography.Person{Female=saved.female,BirthDay=saved.birthDay,Intelligence=saved.intelligence,Strength=saved.strength,
+                    Dexterity=saved.dexterity,Fertility=saved.fertility,Diseases=saved.diseases,DueDay=saved.dueDay,NextPregnancyDay=saved.nextPregnancyDay};
+                w.Home=saved.home;w.Child=saved.child;w.DisplayNumber=saved.displayNumber;w.PortraitGroup=saved.portraitGroup;w.PortraitIndex=saved.portraitIndex;
+                if(saved.modelVariant>=8&&!saved.child&&!saved.female)ModelPart(w.Visual,"Beard",bodyMesh,hairMat,new Vector3(0,.57f,.075f),new Vector3(.18f,.14f,.13f));
+                w.HeightOffset=saved.heightOffset;w.Visual.localScale=Vector3.one*saved.heightOffset;w.Visual.position=saved.position;w.Phase=saved.phase;w.Work=saved.work;w.Returning=saved.returning;
+                workers.Add(w);
+            }
+            for(int i=0;i<workers.Count;i++){
+                var saved=data.residents[i];var w=workers[i];var p=w.Person;
+                if(saved.mother>=0)p.Mother=workers[saved.mother].Person;if(saved.father>=0)p.Father=workers[saved.father].Person;
+                if(saved.pregnancyFather>=0){p.PregnancyFather=workers[saved.pregnancyFather].Person;w.PregnancyMarker.SetActive(true);}
+                if(saved.target>=0){w.Target=nodes[saved.target];w.Target.Reserved=true;}if(saved.buildTarget>=0)w.BuildTarget=buildings[saved.buildTarget];
+            }
+            for(int i=0;i<riverViews.Count;i++)riverViews[i].Flow.Restore(data.rivers[i].depth,data.rivers[i].flux);
+            random.State=data.randomState;
+            if(data.hasZone){float x=(data.zoneX+ZoneSizes[zoneIndex]/2f)*CellSize,z=(data.zoneZ+ZoneSizes[zoneIndex]/2f)*CellSize;SetZone(new Vector3(x,0,z));}
+            else{hasZone=false;outline.enabled=false;}
+            ClampCameraTarget();ApplyCameraTransform();UpdateSeasonVisuals(true);riverVisualAccumulator=1f;UpdateRiverSimulation(0f);
+            inMenu=false;saveStatus="";message="Игра загружена.";
+        }catch(Exception e){saveStatus="Не удалось загрузить: "+e.Message;Debug.LogError(saveStatus);inMenu=true;}
+    }
     void OnGUI()
     {
         if(labelStyle==null){labelStyle=new GUIStyle(GUI.skin.label){fontSize=14,wordWrap=true};labelStyle.normal.textColor=Color.white;titleStyle=new GUIStyle(labelStyle){fontSize=19,fontStyle=FontStyle.Bold};boxStyle=new GUIStyle(GUI.skin.box);}
         if(inMenu)
         {
-            float w=440,h=340;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
+            float w=440,h=410;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
             GUILayout.BeginArea(new Rect(menu.x+24,menu.y+22,w-48,h-44));
             GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · НОВАЯ ИГРА",titleStyle);GUILayout.Space(8);
             GUILayout.Label("Мир: 2048 × 2048 м. Густой лес, степь, редколесье в стиле саванны, горы, овраги, реки и озёра создаются вместе.",labelStyle);
@@ -1178,7 +1277,13 @@ public sealed class CampPrototype : MonoBehaviour
             zoneIndex=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
             GUILayout.Label("Зоны: 128 × 128 / 256 × 256 / 512 × 512 м",labelStyle);
             GUILayout.Label("Seed выбирается случайно при создании мира.",labelStyle);GUILayout.FlexibleSpace();
-            if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
+            if(File.Exists(SavePath)&&GUILayout.Button("ПРОДОЛЖИТЬ",GUILayout.Height(34)))LoadGame();
+            if(File.Exists(SavePath)&&!confirmNew){if(GUILayout.Button("НОВАЯ ИГРА",GUILayout.Height(34)))confirmNew=true;}
+            else if(GUILayout.Button(confirmNew?"ПОДТВЕРДИТЬ: НАЧАТЬ ЗАНОВО":"НАЧАТЬ ИГРУ",GUILayout.Height(34))){
+                seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);startedUtcTicks=DateTime.UtcNow.Ticks;GenerateWorld();inMenu=false;confirmNew=false;SaveGame(false);
+            }
+            if(confirmNew&&GUILayout.Button("Отмена"))confirmNew=false;
+            if(!string.IsNullOrEmpty(saveStatus))GUILayout.Label(saveStatus,labelStyle);
             GUILayout.EndArea();return;
         }
         DrawSnowfall();
@@ -1193,8 +1298,12 @@ public sealed class CampPrototype : MonoBehaviour
         if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите Alt + ПКМ на карте.";}
         GUILayout.Label(string.Format("Еда: {0}   Вода: {1}   Дерево: {2}   Камень: {3}",stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]),labelStyle);
         GUILayout.Label(string.Format("День {0}   Жители: {1}   Состояние: {2}/3",day,workers.Count,health),labelStyle);
+        if(startedUtcTicks>0){double elapsed=Math.Max(0,(DateTime.UtcNow.Ticks-startedUtcTicks)/(double)TimeSpan.TicksPerDay);
+            GUILayout.Label("С начала мира: "+elapsed.ToString("0.0")+" сут. (часы устройства)",labelStyle);}
         GUILayout.Label(message,labelStyle); if(finished||success)GUILayout.Label(success?"ПЕРВЫЕ ДНИ ПРЕОДОЛЕНЫ":"ПОРАЖЕНИЕ",titleStyle);
-        GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;if(GUILayout.Button("В меню"))inMenu=true;GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;
+        if(GUILayout.Button("Сохранить"))SaveGame(true);
+        if(GUILayout.Button("В меню")){if(SaveGame(false))inMenu=true;}GUILayout.EndHorizontal();
         GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
         DrawPopulation();

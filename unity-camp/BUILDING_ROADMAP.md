@@ -18,11 +18,11 @@ The prototype shelters are illustrative, not a verified reconstruction of Star C
 
 ## Implemented now
 
-Two early-camp shelter types, material consumption, placement validation, autonomous adult builders, and seasonal roof snow. Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Structures currently have no housing, storage or production effect; the second option is an alternate shelter, not functioning storage.
+Two early-camp shelter types, material consumption, placement validation, autonomous adult builders, seasonal roof snow, and a versioned local save slot with world state and start timestamp (not yet editor-tested). Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Structures currently have no housing, storage or production effect; the second option is an alternate shelter, not functioning storage.
 
 ## Not implemented / open decisions
 
-- Persistent save/load for the world, buildings, residents, resources, and the start timestamp. Without this, a 15-day offline-inclusive playthrough cannot work.
+- Integration-test save/load of the world and implement migrations when the generator or schema changes. The current local save has not been tested in Unity.
 - Trusted elapsed-time tracking: local clocks can be manipulated; a guaranteed minimum needs a trusted time source, including explicit offline/error handling. There is currently no guarantee or era unlock.
 - A concrete regional trajectory within Europe, detailed source-backed chronological ranges, cultural changes, and transitions through the modern day.
 - Actual research, social-development conditions, resources, building upgrade UI and construction chains for later stages; none have been invented as approved rules.
