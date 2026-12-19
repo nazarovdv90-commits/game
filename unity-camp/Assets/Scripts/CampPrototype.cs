@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-E";
+    const string MapVersion = "MAP-2026-12-18-F";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -58,6 +58,9 @@ public sealed class CampPrototype : MonoBehaviour
     int zoneX, zoneZ;
     bool inMenu = true, hasZone, paused, finished, success, terrainTexturesReady;
     float dayTime, yaw = 35f, pitch = 55f, distance = 190f;
+    bool draggingMap;
+    Vector3 dragAnchor;
+    float dragPlaneHeight;
     Vector3 cameraTarget, camp;
     string message = "Выберите размер зоны и отметьте место на карте.";
     Material grassMat, rockMat, woodMat, berryMat, waterMat, humanMat, skinMat, hairMat, elderHairMat, eyeMat, outlineMat;
@@ -340,10 +343,10 @@ public sealed class CampPrototype : MonoBehaviour
             }
         }
         for(int i=0;i<2;i++){Vector2 lake=LakeCenter(i);CreateNode(ResourceKind.Water,new Vector3(lake.x,lakeLevels[i]+.2f,lake.y));}
-        for(int i=0;i<10;i++) { Vector3 p=Ground(camp+new Vector3((i%5-2f)*3,0,(i/5)*3)); workers.Add(CreatePerson(p,i)); }
+        for(int i=0;i<10;i++) { Vector3 p=Ground(camp+new Vector3((i%5-2f)*12,0,(i/5)*12)); workers.Add(CreatePerson(p,i)); }
         var campMarker=Primitive(PrimitiveType.Cylinder,camp+Vector3.up*.3f,new Vector3(5,.3f,5),woodMat,"Camp");
         var lineObj=new GameObject("Gathering zone"); outline=lineObj.AddComponent<LineRenderer>(); outline.useWorldSpace=true; outline.positionCount=65; outline.startWidth=2; outline.endWidth=2; outline.sharedMaterial=outlineMat; outline.enabled=false;
-        message="Нажмите ПКМ на карте, чтобы указать зону сбора.";
+        message="Нажмите Alt + ПКМ на карте, чтобы указать зону сбора.";
     }
     Vector3 Ground(Vector3 p){ p.x=Mathf.Clamp(p.x,0,MapSize);p.z=Mathf.Clamp(p.z,0,MapSize);p.y=terrain.SampleHeight(p)+terrain.transform.position.y;return p; }
     GameObject Primitive(PrimitiveType type, Vector3 position, Vector3 scale, Material material, string name)
@@ -400,7 +403,7 @@ public sealed class CampPrototype : MonoBehaviour
     { var joint=new GameObject(name).transform;joint.SetParent(parent,false);joint.localPosition=position;return joint; }
     Worker CreatePerson(Vector3 p,int variant)
     {
-        bool child=variant>=8, elder=variant==6||variant==7;float scale = child ? 0.72f : 1f;
+        bool child=variant>=8, elder=variant==6||variant==7;float scale = (child ? 0.72f : 1f) * 4f;
         var root=new GameObject(child?"Child":"Inhabitant");root.transform.position=p+Vector3.up*scale;root.transform.localScale=Vector3.one*scale;objects.Add(root);
         Transform body=root.transform;
         ModelPart(body,"Torso",bodyMesh,skinMat,new Vector3(0,.16f,0),new Vector3(.43f,.62f,.25f));
@@ -476,9 +479,9 @@ public sealed class CampPrototype : MonoBehaviour
     }
     void Update()
     {
-        if(inMenu || terrain==null) return;
+        if(inMenu || terrain==null) { draggingMap=false; return; }
         CameraControls();
-        if(!paused && !finished && Input.GetMouseButtonDown(1) && !PointerOverUI())
+        if(!paused && !finished && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) && Input.GetMouseButtonDown(1) && !PointerOverUI())
         {
             RaycastHit hit; if(Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition),out hit,5000f) && hit.collider.GetComponent<TerrainCollider>()!=null) SetZone(hit.point);
         }
@@ -512,16 +515,44 @@ public sealed class CampPrototype : MonoBehaviour
             river.Renderer.SetPropertyBlock(river.Properties);
         }
     }
-    bool PointerOverUI(){Vector3 p=Input.mousePosition;return (p.x<310 && p.y>Screen.height-360) || (p.x>=Mathf.Max(320f,(Screen.width-440f)*.5f) && p.x<=Mathf.Max(320f,(Screen.width-440f)*.5f)+440f && p.y>Screen.height-82f);}
+    bool PointerOverUI(){Vector3 p=Input.mousePosition;return (p.x<310 && p.y>Screen.height-390) || (p.x>=Mathf.Max(320f,(Screen.width-440f)*.5f) && p.x<=Mathf.Max(320f,(Screen.width-440f)*.5f)+440f && p.y>Screen.height-82f);}
+    bool CursorPointOnDragPlane(float height,out Vector3 point)
+    {
+        var plane=new Plane(Vector3.up,new Vector3(0f,height,0f));
+        Ray ray=cam.ScreenPointToRay(Input.mousePosition);float enter;
+        if(plane.Raycast(ray,out enter)){point=ray.GetPoint(enter);return true;}
+        point=Vector3.zero;return false;
+    }
     void CameraControls()
     {
-        float dt=Time.unscaledDeltaTime; float speed=distance*.6f*dt;
-        Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward, right=Quaternion.Euler(0,yaw,0)*Vector3.right;
+        float dt=Time.unscaledDeltaTime;float speed=distance*.6f*dt;
+        Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward,right=Quaternion.Euler(0,yaw,0)*Vector3.right;
         cameraTarget+=(forward*Input.GetAxisRaw("Vertical")+right*Input.GetAxisRaw("Horizontal"))*speed;
-        cameraTarget.x=Mathf.Clamp(cameraTarget.x,0,MapSize); cameraTarget.z=Mathf.Clamp(cameraTarget.z,0,MapSize); cameraTarget.y=Ground(cameraTarget).y;
-        if(Input.GetMouseButton(2)){yaw+=Input.GetAxis("Mouse X")*3; pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*3,25,80);}
+        if(Input.GetMouseButton(2)){yaw+=Input.GetAxis("Mouse X")*3;pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*3,25,80);}
         distance=Mathf.Clamp(distance-Input.mouseScrollDelta.y*distance*.1f,60,900);
-        Quaternion rotation=Quaternion.Euler(pitch,yaw,0); cam.transform.position=cameraTarget-rotation*Vector3.forward*distance;cam.transform.rotation=rotation;
+        ClampCameraTarget();ApplyCameraTransform();
+        // A drag begun on the UI cannot move the map. The initial world point
+        // stays under the pointer until release, independent of zoom and yaw.
+        if(Input.GetMouseButtonDown(0) && !PointerOverUI()){
+            dragPlaneHeight=cameraTarget.y;
+            draggingMap=CursorPointOnDragPlane(dragPlaneHeight,out dragAnchor);
+        }
+        if(!Input.GetMouseButton(0))draggingMap=false;
+        if(draggingMap){
+            Vector3 underCursor;
+            if(CursorPointOnDragPlane(dragPlaneHeight,out underCursor)){
+                Vector3 delta=dragAnchor-underCursor;cameraTarget+=new Vector3(delta.x,0f,delta.z);
+                ClampCameraTarget();ApplyCameraTransform();
+            }
+        }
+    }
+    void ClampCameraTarget()
+    {
+        cameraTarget.x=Mathf.Clamp(cameraTarget.x,0,MapSize);cameraTarget.z=Mathf.Clamp(cameraTarget.z,0,MapSize);cameraTarget.y=Ground(cameraTarget).y;
+    }
+    void ApplyCameraTransform()
+    {
+        Quaternion rotation=Quaternion.Euler(pitch,yaw,0);cam.transform.position=cameraTarget-rotation*Vector3.forward*distance;cam.transform.rotation=rotation;
     }
     void SetZone(Vector3 p)
     {
@@ -603,18 +634,18 @@ public sealed class CampPrototype : MonoBehaviour
             GUILayout.EndArea();return;
         }
         DrawSeasonTimeline();
-        GUI.Box(new Rect(10,10,300,350),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,330));
+        GUI.Box(new Rect(10,10,300,380),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,360));
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);
         GUILayout.Label(MapVersion+" · Seed: "+seed,labelStyle);
         if(!terrainTexturesReady) GUILayout.Label("ВНИМАНИЕ: не найдены текстуры рельефа!",labelStyle);
         GUILayout.Label("Зона сбора (в клетках):",labelStyle);
         int next=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
-        if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите ПКМ на карте.";}
+        if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите Alt + ПКМ на карте.";}
         GUILayout.Label(string.Format("Еда: {0}   Вода: {1}   Дерево: {2}   Камень: {3}",stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]),labelStyle);
         GUILayout.Label(string.Format("День {0}   Жители: {1}   Состояние: {2}/3",day,workers.Count,health),labelStyle);
         GUILayout.Label(message,labelStyle); if(finished||success)GUILayout.Label(success?"ПЕРВЫЕ ДНИ ПРЕОДОЛЕНЫ":"ПОРАЖЕНИЕ",titleStyle);
         GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;if(GUILayout.Button("В меню"))inMenu=true;GUILayout.EndHorizontal();
-        GUILayout.Label("ПКМ — зона сбора · WASD — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
+        GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
     }
 }

@@ -10,6 +10,9 @@ assert 'm_EditorVersion: 6000.6.6f1' in (root / 'ProjectSettings/ProjectVersion.
 assert re.search(r'GridSize\s*=\s*256', script)
 assert re.search(r'CellSize\s*=\s*8f', script)
 assert 'Input.GetMouseButtonDown(1)' in script
+assert 'KeyCode.LeftAlt' in script and 'KeyCode.RightAlt' in script
+assert 'Input.GetMouseButtonDown(0)' in script and 'CursorPointOnDragPlane' in script
+assert '(child ? 0.72f : 1f) * 4f' in script
 assert 'PrimitiveType.Capsule' not in script
 assert 'MakeBodyMesh' in script and 'MakeGarmentMesh' in script
 assert 'AnimateWorker' in script and 'i<10' in script
@@ -21,7 +24,7 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-E' in script
+assert 'MAP-2026-12-18-F' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
