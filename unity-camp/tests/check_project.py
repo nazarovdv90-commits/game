@@ -15,11 +15,13 @@ assert 'MakeBodyMesh' in script and 'MakeGarmentMesh' in script
 assert 'AnimateWorker' in script and 'i<10' in script
 assert (root / 'Assets/Resources/RealTree/ForestTree.prefab').is_file()
 assert 'Guid.NewGuid()' in script
-for texture in ('ground', 'dry_grass', 'cliff', 'bark', 'foliage', 'skin', 'hide'):
+for texture in ('forest_floor', 'dry_grass', 'cliff', 'bark', 'foliage', 'skin', 'hide'):
     assert (root / 'Assets/Resources' / (texture + '.png')).is_file()
     assert f'"{texture}"' in script
 assert 'WaterMask' in script and 'DryGrassland' in script and 'StreamCenter' in script
 assert 'stream<3' in script and 'i<2' in script
+assert 'MapVersion' in script and 'terrainTexturesReady' in script
+assert 'MakeTerrainLayer("forest_floor")' in script
 assert 'MakeTerrainLayer("dry_grass")' in script and 'MakeTerrainLayer("cliff")' in script
 for zone in (16, 32, 64):
     for position in (0, 1, 127, 128, 255):

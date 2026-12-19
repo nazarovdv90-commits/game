@@ -7,6 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
+    const string MapVersion = "MAP-2026-12-18-B";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -44,8 +45,8 @@ public sealed class CampPrototype : MonoBehaviour
     System.Random random;
     int seed, zoneIndex = 1, day = 1, health = 3;
     int zoneX, zoneZ;
-    bool inMenu = true, hasZone, paused, finished, success;
-    float dayTime, yaw = 35f, pitch = 55f, distance = 280f;
+    bool inMenu = true, hasZone, paused, finished, success, terrainTexturesReady;
+    float dayTime, yaw = 35f, pitch = 55f, distance = 190f;
     Vector3 cameraTarget, camp;
     string message = "Выберите размер зоны и отметьте место на карте.";
     Material grassMat, rockMat, woodMat, berryMat, waterMat, humanMat, skinMat, hairMat, elderHairMat, eyeMat, outlineMat;
@@ -142,11 +143,16 @@ public sealed class CampPrototype : MonoBehaviour
     TerrainLayer MakeTerrainLayer(string textureName)
     {
         var layer=new TerrainLayer();var tex=Resources.Load<Texture2D>(textureName);
-        layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;layer.tileSize=new Vector2(16,16);return layer;
+        if(tex==null){terrainTexturesReady=false;Debug.LogWarning("Не найдена текстура рельефа: Resources/"+textureName);}
+        layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;
+        layer.diffuseRemapMin=Vector4.zero;
+        layer.diffuseRemapMax=tex!=null?Vector4.one:(textureName=="forest_floor"?new Vector4(.26f,.43f,.20f,1f):new Vector4(.54f,.48f,.34f,1f));
+        layer.metallic=0;layer.smoothness=0;layer.tileSize=new Vector2(14,14);return layer;
     }
     void ApplyTerrainMaterials(TerrainData data)
     {
-        data.terrainLayers=new[]{MakeTerrainLayer("ground"),MakeTerrainLayer("dry_grass"),MakeTerrainLayer("cliff")};
+        terrainTexturesReady=true;
+        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("dry_grass"),MakeTerrainLayer("cliff")};
         data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,3];
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
             float u=(float)x/(res-1),v=(float)z/(res-1);float dry=DryGrassland(u*MapSize,v*MapSize);
@@ -193,18 +199,19 @@ public sealed class CampPrototype : MonoBehaviour
         for (int z=0;z<257;z++) for (int x=0;x<257;x++) heights[z,x]=HeightAt(x*MapSize/256f,z*MapSize/256f);
         data.SetHeights(0,0,heights);
         ApplyTerrainMaterials(data);
-        var terrainObject=Terrain.CreateTerrainGameObject(data); terrain=terrainObject.GetComponent<Terrain>(); terrain.name="Generated terrain"; terrain.heightmapPixelError=5;
+        var terrainObject=Terrain.CreateTerrainGameObject(data); terrain=terrainObject.GetComponent<Terrain>(); terrain.name="Generated terrain"; terrain.heightmapPixelError=5; terrain.basemapDistance=1800f;
         float sea=TerrainHeight*.085f;
         var water=GameObject.CreatePrimitive(PrimitiveType.Plane); water.name="Water level (prototype)"; water.transform.position=new Vector3(MapSize/2f,sea,MapSize/2f); water.transform.localScale=new Vector3(MapSize/10f,1,MapSize/10f); water.GetComponent<Renderer>().sharedMaterial=waterMat; Destroy(water.GetComponent<Collider>()); objects.Add(water);
         camp=Ground(new Vector3(MapSize*.48f,0,MapSize*.45f)); cameraTarget=camp;
         // Cluster woodland and leave the small dry clearings much more open.
-        for(int i=0;i<800;i++)
+        int trees=0;
+        for(int i=0;i<2200;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
             if(p.y<sea+2 || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f) continue;
             float dry=DryGrassland(x,z), grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
             double r=random.NextDouble();
-            if(r < Mathf.Lerp(.80f,.13f,dry)*Mathf.Lerp(.35f,1f,grove)) CreateNode(ResourceKind.Wood,p);
+            if(r < Mathf.Lerp(.88f,.08f,dry)*Mathf.Lerp(.55f,1f,grove) && trees<450) { CreateNode(ResourceKind.Wood,p); trees++; }
             else if(r<.82f) CreateNode(ResourceKind.Berries,p);
             else if(r<.92f) CreateNode(ResourceKind.Stone,p);
         }
@@ -357,7 +364,7 @@ public sealed class CampPrototype : MonoBehaviour
         foreach(var worker in workers) UpdateWorker(worker,dt);
         if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
     }
-    bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-335;}
+    bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-360;}
     void CameraControls()
     {
         float dt=Time.unscaledDeltaTime; float speed=distance*.6f*dt;
@@ -424,9 +431,10 @@ public sealed class CampPrototype : MonoBehaviour
             if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
             GUILayout.EndArea();return;
         }
-        GUI.Box(new Rect(10,10,300,325),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,305));
+        GUI.Box(new Rect(10,10,300,350),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,330));
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);
-        GUILayout.Label("Seed: "+seed+" · клетка: 8 × 8 м",labelStyle);
+        GUILayout.Label(MapVersion+" · Seed: "+seed,labelStyle);
+        if(!terrainTexturesReady) GUILayout.Label("ВНИМАНИЕ: не найдены текстуры рельефа!",labelStyle);
         GUILayout.Label("Зона сбора (в клетках):",labelStyle);
         int next=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
         if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите ПКМ на карте.";}
