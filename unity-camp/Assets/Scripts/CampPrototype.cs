@@ -621,10 +621,10 @@ public sealed class CampPrototype : MonoBehaviour
                     seasonalFallbackCrowns.Add(crown.transform);fallbackCrownScales.Add(crown.transform.localScale);
                 }
             }
-        }
-        if(kind==ResourceKind.Wood && obj!=null){
-            var carpet=Primitive(PrimitiveType.Cylinder,p+Vector3.up*.12f,new Vector3(height*.34f,.04f,height*.34f),fallenLeavesMat,"Fallen leaves");
-            carpet.transform.SetParent(obj.transform,true);carpet.SetActive(false);leafCarpets.Add(carpet);leafCarpetScales.Add(carpet.transform.localScale);
+            if(obj!=null){
+                var carpet=Primitive(PrimitiveType.Cylinder,p+Vector3.up*.12f,new Vector3(height*.34f,.04f,height*.34f),fallenLeavesMat,"Fallen leaves");
+                carpet.transform.SetParent(obj.transform,true);carpet.SetActive(false);leafCarpets.Add(carpet);leafCarpetScales.Add(carpet.transform.localScale);
+            }
         }
         else if(kind==ResourceKind.Berries) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,4),berryMat,"Berry bush");
         else if(kind==ResourceKind.Stone) {
@@ -1034,7 +1034,7 @@ public sealed class CampPrototype : MonoBehaviour
             if(!p.Female||p.Pregnant||p.Infertile||p.Age(day)<Demography.AdultYears||day<p.NextPregnancyDay)continue;
             var candidates=new List<Worker>();
             foreach(var father in workers){var f=father.Person;
-                if(!f.Female&&!f.Infertile&&f.Age(day)>=Demography.AdultYears&&!Demography.Related(p,f))candidates.Add(f);
+                if(!f.Female&&!f.Infertile&&f.Age(day)>=Demography.AdultYears&&!Demography.Related(p,f))candidates.Add(father);
             }
             if(candidates.Count==0)continue;
             Worker partner=candidates[random.Next(candidates.Count)];
