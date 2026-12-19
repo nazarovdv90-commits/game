@@ -24,7 +24,7 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-R' in script
+assert 'MAP-2026-12-18-S' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script

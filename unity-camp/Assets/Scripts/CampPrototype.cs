@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-R";
+    const string MapVersion = "MAP-2026-12-18-S";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -83,6 +83,7 @@ public sealed class CampPrototype : MonoBehaviour
     Vector3 cameraTarget, camp;
     string message = "Выберите размер зоны и отметьте место на карте.";
     Material grassMat, rockMat, woodMat, berryMat, waterMat, humanMat, skinMat, hairMat, elderHairMat, eyeMat, outlineMat;
+    Material scannedBoulderMat; GameObject scannedBoulderPrefab;
     Mesh foliageMesh, bodyMesh, garmentMesh;
     GameObject detailedTreePrefab;
     readonly float[,] streamProfiles = new float[3,257];
@@ -152,10 +153,13 @@ public sealed class CampPrototype : MonoBehaviour
         if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; ApplySurfaceNormal(woodMat,bark.name=="bark_atlas"?"bark_atlas":"bark"); }
         var rockTexture=Resources.Load<Texture2D>("alpine_rock");
         if(rockTexture!=null){rockTexture.wrapMode=TextureWrapMode.Repeat;rockMat.mainTexture=rockTexture;rockMat.color=Color.white;ApplySurfaceNormal(rockMat,"alpine_rock");}
+        ApplyRealMaterial(woodMat,"bark"); ApplyRealMaterial(rockMat,"rock");
+        scannedBoulderMat=Mat(Color.white); ApplyRealMaterial(scannedBoulderMat,"boulder");
+        scannedBoulderPrefab=Resources.Load<GameObject>("RealBoulder/boulder");
         if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; ApplySurfaceNormal(grassMat,needles.name=="foliage_atlas"?"foliage_atlas":"foliage"); }
         shelterThatchMat=Mat(Color.white);shelterHideMat=Mat(Color.white);
         daubMat=NatureMaterial("house_daub");brickMat=NatureMaterial("house_brick");
-        stoneWallMat=NatureMaterial("house_stone");concreteMat=NatureMaterial("house_concrete");
+        stoneWallMat=NatureMaterial("house_stone");ApplyRealMaterial(stoneWallMat,"stone_wall");concreteMat=NatureMaterial("house_concrete");
         splitTimberMat=NatureMaterial("timber_split");ashMat=NatureMaterial("hearth_ash");
         reedsMat=NatureMaterial("building_woven_reeds");furMat=NatureMaterial("building_fur");packedEarthMat=NatureMaterial("building_clay");
         var thatch=Resources.Load<Texture2D>("shelter_thatch");var shelterHide=Resources.Load<Texture2D>("shelter_hide");
@@ -171,6 +175,16 @@ public sealed class CampPrototype : MonoBehaviour
         if(texture!=null){texture.wrapMode=TextureWrapMode.Repeat;m.mainTexture=texture;}
         else Debug.LogWarning("Не найдена текстура здания: "+name);
         ApplySurfaceNormal(m,name);return m;
+    }
+    void ApplyRealMaterial(Material material,string name)
+    {
+        string folder=name=="boulder"?"RealBoulder/":"RealMaterials/"+name+"/";
+        var color=Resources.Load<Texture2D>(folder+"albedo");
+        var normal=Resources.Load<Texture2D>(folder+"normal");
+        if(color==null || normal==null)return; // Retain the existing material as fallback.
+        color.wrapMode=TextureWrapMode.Repeat; normal.wrapMode=TextureWrapMode.Repeat;
+        material.mainTexture=color; material.color=Color.white;
+        if(material.HasProperty("_BumpMap")){material.SetTexture("_BumpMap",normal);material.SetFloat("_BumpScale",.7f);material.EnableKeyword("_NORMALMAP");}
     }
     void ApplySurfaceNormal(Material material,string name)
     {
@@ -288,10 +302,13 @@ public sealed class CampPrototype : MonoBehaviour
     {
         var layer=new TerrainLayer();var atlas=textureName!="snow_ground"&&textureName!="alpine_rock"?Resources.Load<Texture2D>("TextureAtlases/"+textureName+"_atlas"):null;
         var tex=atlas!=null?atlas:Resources.Load<Texture2D>(textureName);
+        string realName=textureName=="forest_floor"?"forest_floor":textureName=="steppe_soil"?"dry_ground":null;
+        var realColor=realName!=null?Resources.Load<Texture2D>("RealMaterials/"+realName+"/albedo"):null;
+        if(realColor!=null){tex=realColor;atlas=null;}
         if(tex==null){terrainTexturesReady=false;Debug.LogWarning("Не найдена текстура рельефа: Resources/"+textureName);}
         layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;
         string normalName=textureName+(atlas!=null?"_atlas":"");
-        var normal=Resources.Load<Texture2D>("SurfaceNormals/"+normalName+"_normal");
+        var normal=realColor!=null?Resources.Load<Texture2D>("RealMaterials/"+realName+"/normal"):Resources.Load<Texture2D>("SurfaceNormals/"+normalName+"_normal");
         if(normal!=null){normal.wrapMode=TextureWrapMode.Repeat;layer.normalMapTexture=normal;layer.normalScale=.45f;}
         layer.diffuseRemapMin=Vector4.zero;
         layer.diffuseRemapMax=tex!=null?Vector4.one:(textureName=="forest_floor"?new Vector4(.26f,.43f,.20f,1f):new Vector4(.54f,.48f,.34f,1f));
@@ -610,7 +627,15 @@ public sealed class CampPrototype : MonoBehaviour
             carpet.transform.SetParent(obj.transform,true);carpet.SetActive(false);leafCarpets.Add(carpet);leafCarpetScales.Add(carpet.transform.localScale);
         }
         else if(kind==ResourceKind.Berries) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,4),berryMat,"Berry bush");
-        else if(kind==ResourceKind.Stone) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,3),rockMat,"Stone");
+        else if(kind==ResourceKind.Stone) {
+            // The original scan is 66k triangles; limit its use until LODs are authored.
+            int sample=(Mathf.FloorToInt(p.x)*31+Mathf.FloorToInt(p.z)*17)&15;
+            if(scannedBoulderPrefab!=null && sample==0){
+                obj=Instantiate(scannedBoulderPrefab,p,Quaternion.Euler(0f,(sample+p.x+p.z)%360f,0f));
+                obj.name="Scanned boulder";obj.transform.localScale=Vector3.one*2.5f;
+                foreach(var renderer in obj.GetComponentsInChildren<Renderer>())renderer.sharedMaterial=scannedBoulderMat;
+            } else obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,3),rockMat,"Stone");
+        }
         nodes.Add(new ResourceNode{Position=p,Kind=kind,Amount=kind==ResourceKind.Water?int.MaxValue:24,Visual=obj});
     }
     void Update()
