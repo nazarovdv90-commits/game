@@ -1,0 +1,6 @@
+Tree model: tree_1, Shapespark, distributed by mikemahoney218/tree_models.
+Source: https://github.com/mikemahoney218/tree_models/tree/main/tree_1
+Source repository: https://github.com/mikemahoney218/tree_models
+License: CC0 1.0 according to the source repository README.
+The prefab has been renamed ForestTree.prefab; its Unity metadata and material/texture references are retained.
+The source warns that its existing Unity .meta files may cause compatibility or GUID conflicts. Import and visual compatibility with Unity 6 have not been verified here.
