@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-I";
+    const string MapVersion = "MAP-2026-12-18-J";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -232,7 +232,7 @@ public sealed class CampPrototype : MonoBehaviour
     }
     TerrainLayer MakeTerrainLayer(string textureName)
     {
-        var layer=new TerrainLayer();var atlas=textureName!="snow_ground"?Resources.Load<Texture2D>("TextureAtlases/"+textureName+"_atlas"):null;
+        var layer=new TerrainLayer();var atlas=textureName!="snow_ground"&&textureName!="alpine_rock"?Resources.Load<Texture2D>("TextureAtlases/"+textureName+"_atlas"):null;
         var tex=atlas!=null?atlas:Resources.Load<Texture2D>(textureName);
         if(tex==null){terrainTexturesReady=false;Debug.LogWarning("Не найдена текстура рельефа: Resources/"+textureName);}
         layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;
@@ -243,14 +243,38 @@ public sealed class CampPrototype : MonoBehaviour
     void ApplyTerrainMaterials(TerrainData data)
     {
         terrainTexturesReady=true;
-        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("steppe_soil"),MakeTerrainLayer("savanna_soil"),MakeTerrainLayer("cliff"),MakeTerrainLayer("snow_ground")};
-        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,5];
+        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("steppe_soil"),MakeTerrainLayer("savanna_soil"),MakeTerrainLayer("cliff"),MakeTerrainLayer("snow_ground"),MakeTerrainLayer("alpine_rock")};
+        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,6];
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
             float u=(float)x/(res-1),v=(float)z/(res-1);Vector3 biome=BiomeWeights(u*MapSize,v*MapSize);
-            float slope=data.GetSteepness(u,v);float rock=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(23f,47f,slope));
-            maps[z,x,0]=biome.x*(1f-rock);maps[z,x,1]=biome.y*(1f-rock);maps[z,x,2]=biome.z*(1f-rock);maps[z,x,3]=rock;
+            float slope=data.GetSteepness(u,v),height=data.GetInterpolatedHeight(u,v);
+            float alpine=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(75f,125f,height));
+            float rock=Mathf.Max(Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(22f,45f,slope)),alpine*.75f);
+            float summit=PermanentSnow(height,slope,u*MapSize,v*MapSize);
+            float bare=1f-summit;
+            maps[z,x,0]=biome.x*(1f-rock)*bare;maps[z,x,1]=biome.y*(1f-rock)*bare;
+            maps[z,x,2]=biome.z*(1f-rock)*bare;maps[z,x,3]=rock*(1f-alpine)*bare;
+            maps[z,x,4]=summit;maps[z,x,5]=rock*alpine*bare;
         }
         seasonalGroundBase=maps;data.SetAlphamaps(0,0,maps);
+    }
+    float MountainMass(float x,float z,float centerX,float centerZ,float angle,float length,float width,float phase)
+    {
+        // Broad, warped ridge envelope; the fine noise breaks up a straight ridge line.
+        float dx=x-centerX,dz=z-centerZ,c=Mathf.Cos(angle),sn=Mathf.Sin(angle);
+        float along=dx*c+dz*sn,across=-dx*sn+dz*c;
+        across+=Mathf.Sin(along*.006f+phase)*38f;
+        float envelope=SoftMask(.1f,1f,Mathf.Sqrt((along/length)*(along/length)+(across/width)*(across/width)));
+        float crags=Noise(x,z,.0035f,phase+53f);
+        float ridged=1f-Mathf.Abs(Noise(x,z,.006f,phase+97f)*2f-1f);
+        return envelope*Mathf.Clamp01(.56f+.26f*crags+.22f*ridged);
+    }
+    float PermanentSnow(float height,float slope,float x,float z)
+    {
+        float variation=(Noise(x,z,.004f,(seed%100000)*.001f+141f)-.5f)*15f;
+        float altitude=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(105f+variation,145f+variation,height));
+        float slopeRetention=1f-.38f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(35f,65f,slope));
+        return Mathf.Clamp01(altitude*slopeRetention);
     }
     float BaseHeightAt(float x, float z)
     {
@@ -272,6 +296,10 @@ public sealed class CampPrototype : MonoBehaviour
         float ravineX=MapSize*.79f+Mathf.Sin(z*.004f+off)*65f;
         float ravine=1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(12f,70f,Mathf.Abs(x-ravineX)));
         h-=ravine*.065f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.15f,.50f,v));
+        // Two separated upland massifs keep room for the existing rivers and camp.
+        float east=MountainMass(x,z,MapSize*.84f,MapSize*.80f,-.65f,430f,180f,off);
+        float west=MountainMass(x,z,MapSize*.13f,MapSize*.80f,.75f,340f,160f,off+17f);
+        h+=Mathf.Max(east,west)*.48f;
         return Mathf.Clamp01(h);
     }
     float HeightAt(float x,float z)
@@ -356,7 +384,7 @@ public sealed class CampPrototype : MonoBehaviour
         for(int i=0;i<4000;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
-            if(WaterMask(x,z)>.35f || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f) continue;
+            if(WaterMask(x,z)>.35f || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f || p.y>115f) continue;
             Vector3 biome=BiomeWeights(x,z);float grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
             double r=random.NextDouble();
             if(r < biome.x*Mathf.Lerp(.30f,.94f,Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.30f,.70f,grove))) + biome.y*.025f + biome.z*.13f && trees<650) { CreateNode(ResourceKind.Wood,p); trees++; }
@@ -659,9 +687,10 @@ public sealed class CampPrototype : MonoBehaviour
             float wx=u*MapSize,wz=v*MapSize;Vector3 biome=BiomeWeights(wx,wz);
             Color color=new Color(.24f,.37f,.22f)*biome.x+new Color(.65f,.60f,.37f)*biome.y+new Color(.69f,.56f,.31f)*biome.z;
             float slope=data.GetSteepness(u,v);
-            color=Color.Lerp(color,new Color(.48f,.48f,.44f),Mathf.InverseLerp(24f,48f,slope));
-            float shade=Mathf.Lerp(.8f,1.15f,data.GetInterpolatedHeight(u,v)/TerrainHeight);
-            color*=shade;color.a=1f;
+            float height=data.GetInterpolatedHeight(u,v);
+            color=Color.Lerp(color,new Color(.48f,.48f,.44f),Mathf.Max(Mathf.InverseLerp(24f,48f,slope),Mathf.InverseLerp(75f,135f,height)*.8f));
+            float shade=Mathf.Lerp(.8f,1.15f,height/TerrainHeight);
+            color*=shade;color=Color.Lerp(color,new Color(.90f,.93f,.94f),PermanentSnow(height,slope,wx,wz));color.a=1f;
             if(WaterMask(wx,wz)>.47f)color=new Color(.25f,.48f,.57f);
             colors[z*resolution+x]=color;
         }
@@ -770,10 +799,12 @@ public sealed class CampPrototype : MonoBehaviour
     void ApplySnowToGround(float snow)
     {
         if(terrain==null||seasonalGroundBase==null)return;
-        int res=seasonalGroundBase.GetLength(0);var maps=new float[res,res,5];
+        int res=seasonalGroundBase.GetLength(0);var maps=new float[res,res,6];
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
-            for(int layer=0;layer<4;layer++)maps[z,x,layer]=seasonalGroundBase[z,x,layer]*(1f-snow);
-            maps[z,x,4]=snow;
+            for(int layer=0;layer<6;layer++){
+                if(layer!=4)maps[z,x,layer]=seasonalGroundBase[z,x,layer]*(1f-snow);
+            }
+            maps[z,x,4]=seasonalGroundBase[z,x,4]*(1f-snow)+snow;
         }
         terrain.terrainData.SetAlphamaps(0,0,maps);
     }
@@ -783,7 +814,7 @@ public sealed class CampPrototype : MonoBehaviour
         var vertices=new List<Vector3>();var triangles=new List<int>();
         for(int i=0;i<220;i++){
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize;
-            if(WaterMask(x,z)>.25f)continue;
+            if(WaterMask(x,z)>.25f||terrain.terrainData.GetInterpolatedHeight(x/MapSize,z/MapSize)>105f)continue;
             Vector3 p=Ground(new Vector3(x,0,z))+Vector3.up*.22f;
             for(int petal=0;petal<5;petal++){
                 float angle=petal*Mathf.PI*2f/5f;float r=.65f;
