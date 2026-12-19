@@ -3,7 +3,7 @@ using UnityEngine;
 
 [Serializable] public sealed class CampSaveData
 {
-    public int version=1,seed,day,health,zoneIndex,zoneX,zoneZ;
+    public int version=1,seed,day,health,zoneIndex,zoneX,zoneZ,era;
     public float dayTime,yaw,pitch,distance;
     public bool hasZone,paused,finished,success;
     public long startedUtcTicks;
@@ -26,6 +26,6 @@ using UnityEngine;
 }
 [Serializable] public sealed class SavedBuilding
 {
-    public Vector3 position;public int type;public float work;public bool complete;
+    public Vector3 position;public int type,level;public float work;public bool complete,upgrading;
 }
 [Serializable] public sealed class SavedRiver { public float[] depth,flux; }

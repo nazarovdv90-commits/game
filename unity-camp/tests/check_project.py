@@ -18,13 +18,13 @@ assert 'MakeBodyMesh' in script and 'MakeGarmentMesh' in script
 assert 'AnimateWorker' in script and 'i<10' in script
 assert (root / 'Assets/Resources/RealTree/ForestTree.prefab').is_file()
 assert 'Guid.NewGuid()' in script
-for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'skin', 'hide', 'stream_water', 'snow_ground', 'alpine_rock', 'shelter_thatch', 'shelter_hide'):
+for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'skin', 'hide', 'stream_water', 'snow_ground', 'alpine_rock', 'shelter_thatch', 'shelter_hide', 'house_daub', 'house_brick', 'house_stone', 'house_concrete'):
     assert (root / 'Assets/Resources' / (texture + '.png')).is_file()
     assert f'"{texture}"' in script
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-N' in script
+assert 'MAP-2026-12-18-O' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -40,6 +40,10 @@ assert (root / 'Assets/Scripts/CampSaveData.cs').is_file()
 assert (root / 'Assets/Scripts/WorldRandom.cs').is_file()
 assert (root / 'Assets/Editor/CampSaveCheck.cs').is_file()
 assert 'PlaceConstruction(' in script and 'UpdateBuilder(' in script and 'DrawConstruction()' in script
+assert 'StartUpgrade(' in script and 'AdvanceEra()' in script and 'MakeEraBuilding(' in script
+assert 'upgrading=b.Upgrading' in script and 'Level=saved.level' in script
+assert (root / 'Assets/Scripts/SocietyProgress.cs').is_file()
+assert (root / 'Assets/Editor/SocietyProgressCheck.cs').is_file()
 assert 'ConstructionRules.CanAfford' in script and 'ConstructionRules.SiteAllowed' in script
 assert 'SeasonSnowRoof' in script and 'buildingMode<0' in script
 assert (root / 'Assets/Scripts/ConstructionRules.cs').is_file()
