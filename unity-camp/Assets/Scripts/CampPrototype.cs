@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-V";
+    const string MapVersion = "MAP-2026-12-18-W";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -35,6 +35,7 @@ public sealed class CampPrototype : MonoBehaviour
     {
         public Vector3 Position;
         public int Type,Level;
+        public int Priority=1; // 0 paused, 1 medium, 2 high
         public float Work;
         public GameObject Site, Structure;
         public bool Complete,Upgrading;
@@ -79,6 +80,7 @@ public sealed class CampPrototype : MonoBehaviour
     int seed, zoneIndex = 1, day = 1, health = 3;
     int zoneX, zoneZ;
     bool inMenu = true, hasZone, paused, finished, success, terrainTexturesReady;
+    float zoneCheckAt, zoneNotificationUntil;Vector3 exhaustedZonePosition;
     float dayTime, yaw = 35f, pitch = 55f, distance = 190f;
     bool draggingMap;
     Vector3 dragAnchor;
@@ -471,6 +473,7 @@ public sealed class CampPrototype : MonoBehaviour
         foreach(var mesh in buildingMeshes)if(mesh!=null)Destroy(mesh);buildingMeshes.Clear();buildings.Clear();buildingMode=-1;era=0;constructionExpanded=false;
         nodes.Clear(); workers.Clear(); random = new WorldRandom(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
+        zoneNotificationUntil=0f;zoneCheckAt=0f;
         day=1; dayTime=0; speedIndex=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
         PrepareWaterProfiles();
@@ -687,6 +690,7 @@ public sealed class CampPrototype : MonoBehaviour
         UpdateRiverSimulation(dt);
         snowClock+=dt;seasonalTimer+=dt;if(seasonalTimer>=1f){seasonalTimer=0f;UpdateSeasonVisuals(false);}
         foreach(var worker in workers) UpdateWorker(worker,dt);
+        CheckZoneDepletion();
         while(dayTime>=DaySeconds&&!finished){dayTime-=DaySeconds;EndDay();}
         autoSaveTimer+=Time.unscaledDeltaTime;if(autoSaveTimer>=30f){autoSaveTimer=0f;SaveGame(false);}
     }
@@ -728,7 +732,7 @@ public sealed class CampPrototype : MonoBehaviour
     {
         Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x/UIScale,(Screen.height-p.y)/UIScale);
         Vector2 leftPoint=guiPoint/LeftScale;
-        return MainPanelRect().Contains(leftPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
+        return (ZoneNotificationActive()&&ZoneNotificationRect().Contains(guiPoint))||MainPanelRect().Contains(leftPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
             ||PopulationTabRect().Contains(leftPoint)||(populationExpanded&&PopulationPanelRect().Contains(leftPoint))
             ||(selectedResident!=null&&ResidentPanelRect().Contains(leftPoint))||ConstructionTabRect().Contains(leftPoint)
             ||(constructionExpanded&&ConstructionPanelRect().Contains(leftPoint));
@@ -784,9 +788,23 @@ public sealed class CampPrototype : MonoBehaviour
             float pz=edge==0?z:edge==1?z+side*t:edge==2?z+side:z+side*(1-t);
             points[i]=Ground(new Vector3(px,0,pz));points[i].y+=3f;
         }
-        outline.SetPositions(points);outline.enabled=true;message="Зона создана. Жители самостоятельно выбирают ресурсы.";
+        outline.SetPositions(points);outline.enabled=false;zoneCheckAt=Time.unscaledTime+1f;
+        message="Зона создана. Жители самостоятельно выбирают ресурсы.";
     }
     bool InZone(ResourceNode n){return hasZone && n.Position.x>=zoneX*CellSize && n.Position.x<(zoneX+ZoneSizes[zoneIndex])*CellSize && n.Position.z>=zoneZ*CellSize && n.Position.z<(zoneZ+ZoneSizes[zoneIndex])*CellSize;}
+    bool ZoneNotificationActive(){return zoneNotificationUntil>Time.unscaledTime;}
+    Rect ZoneNotificationRect(){return new Rect((UIWidth-330f)*.5f,20f,330f,48f);}
+    void CheckZoneDepletion()
+    {
+        if(!hasZone||Time.unscaledTime<zoneCheckAt)return;
+        zoneCheckAt=Time.unscaledTime+1f;
+        // Reserved nodes still count, including a worker currently carrying their last load.
+        foreach(var node in nodes)if(InZone(node)&&node.Amount>0)return;
+        exhaustedZonePosition=Ground(new Vector3((zoneX+ZoneSizes[zoneIndex]*.5f)*CellSize,0,(zoneZ+ZoneSizes[zoneIndex]*.5f)*CellSize));
+        hasZone=false;if(outline!=null)outline.enabled=false;
+        zoneNotificationUntil=Time.unscaledTime+20f;
+        message="";
+    }
     bool SiteHasBuilder(Building site,Worker except)
     {
         foreach(var worker in workers)if(worker!=except && worker.BuildTarget==site)return true;
@@ -822,14 +840,17 @@ public sealed class CampPrototype : MonoBehaviour
     void UpdateWorker(Worker w,float dt)
     {
         if(w.BuildTarget!=null){
-            if(w.BuildTarget.Complete&&!w.BuildTarget.Upgrading)w.BuildTarget=null;
+            if(w.BuildTarget.Priority==0||(w.BuildTarget.Complete&&!w.BuildTarget.Upgrading))w.BuildTarget=null;
             else{UpdateBuilder(w,dt);return;}
         }
         if(w.Target==null)
         {
             if(!w.Child){
-                Building bestSite=null;float nearest=float.MaxValue;
-                foreach(var site in buildings)if((!site.Complete||site.Upgrading)&&!SiteHasBuilder(site,w)){float d=(site.Position-w.Visual.position).sqrMagnitude;if(d<nearest){nearest=d;bestSite=site;}}
+                Building bestSite=null;float nearest=float.MaxValue;int bestPriority=0;
+                foreach(var site in buildings)if((!site.Complete||site.Upgrading)&&site.Priority>0&&!SiteHasBuilder(site,w)){
+                    float d=(site.Position-w.Visual.position).sqrMagnitude;
+                    if(CampTaskRules.IsPreferred(site.Priority,d,bestPriority,nearest)){nearest=d;bestPriority=site.Priority;bestSite=site;}
+                }
                 if(bestSite!=null){w.BuildTarget=bestSite;UpdateBuilder(w,dt);return;}
             }
             ResourceNode best=null;float bestDist=float.MaxValue;
@@ -1428,8 +1449,8 @@ public sealed class CampPrototype : MonoBehaviour
         constructionScroll=GUILayout.BeginScrollView(constructionScroll);
         GUILayout.Label("Эпоха: "+SocietyProgress.Names[era],labelStyle);
         GUILayout.Label(SocietyProgress.Context[era],labelStyle);
-        string[] names={era==0?"Шалаш":"Жилище",era==0?"Укрытие":"Жилище 2","Склад","Мастерская","Очаг","Запас воды","Сушилка","Обработка камня"};
-        for(int i=0;i<names.Length;i++){
+        DrawConstructionTasks();
+        for(int i=0;i<=ConstructionRules.MaxBuildingType;i++){
             Rect row=GUILayoutUtility.GetRect(220,56,GUILayout.ExpandWidth(true));
             string cost="Стоимость: "+ConstructionRules.WoodCost+" дерева, "+ConstructionRules.StoneCost+" камня";
             if(GUI.Button(row,new GUIContent("",cost),boxStyle)){
@@ -1437,7 +1458,7 @@ public sealed class CampPrototype : MonoBehaviour
             }
             var icon=Resources.Load<Texture2D>("BuildingIcons/"+i);
             if(icon!=null)GUI.DrawTexture(new Rect(row.x+4,row.y+4,48,48),icon,ScaleMode.ScaleToFit,true);
-            GUI.Label(new Rect(row.x+59,row.y+9,row.width-64,40),names[i],labelStyle);
+            GUI.Label(new Rect(row.x+59,row.y+9,row.width-64,40),BuildingName(i,era),labelStyle);
         }
         if(GUILayout.Button("Улучшить выбранное здание")){buildingMode=100;constructionExpanded=false;message="Укажите ЛКМ землю рядом со старой постройкой.";}
         if(era<SocietyProgress.MaxEra){
@@ -1446,6 +1467,35 @@ public sealed class CampPrototype : MonoBehaviour
             if(GUILayout.Button("Следующая эпоха"))AdvanceEra();
         }
         GUILayout.EndScrollView();GUILayout.EndArea();
+    }
+    string BuildingName(int type,int level)
+    {
+        switch(type){
+            case 0:return level==0?"Шалаш":"Жилище";
+            case 1:return level==0?"Укрытие":"Жилище 2";
+            case 2:return "Склад";case 3:return "Мастерская";case 4:return "Очаг";
+            case 5:return "Запас воды";case 6:return "Сушилка";case 7:return "Обработка камня";
+            default:return "Постройка";
+        }
+    }
+    void DrawConstructionTasks()
+    {
+        int active=0;foreach(var b in buildings)if(!b.Complete||b.Upgrading)active++;
+        if(active==0){GUILayout.Label("Нет текущих строек",labelStyle);return;}
+        GUILayout.Label("СТРОЙКИ · "+active,titleStyle);
+        foreach(var site in buildings){
+            if(site.Complete&&!site.Upgrading)continue;
+            Worker builder=null;foreach(var w in workers)if(w.BuildTarget==site){builder=w;break;}
+            string status=site.Priority==0?"Приостановлено":builder==null?"Ожидает жителя":
+                Vector2.Distance(new Vector2(builder.Visual.position.x,builder.Visual.position.z),new Vector2(site.Position.x,site.Position.z))>5f?"В пути":"Строит";
+            int percent=Mathf.RoundToInt(Mathf.Clamp01(site.Work/ConstructionRules.RequiredWork)*100f);
+            GUILayout.Label((site.Upgrading?"Улучшение: ":"")+BuildingName(site.Type,site.Level)+" #"+(buildings.IndexOf(site)+1)+" · "+status+" · "+percent+"%",labelStyle);
+            int priority=GUILayout.SelectionGrid(site.Priority,new[]{"Пауза","Обычн.","Высок."},3);
+            if(priority!=site.Priority){
+                site.Priority=priority;
+                if(priority==0&&builder!=null)builder.BuildTarget=null;
+            }
+        }
     }
     Rect PopulationTabRect(){return new Rect(10,426,144,31);}
     Rect PopulationPanelRect()
@@ -1519,7 +1569,7 @@ public sealed class CampPrototype : MonoBehaviour
             generatorVersion=3,startedUtcTicks=startedUtcTicks,randomState=random.State,stocks=new[]{stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]},
             nodeAmounts=new int[nodes.Count],residents=new SavedResident[workers.Count],buildings=new SavedBuilding[buildings.Count],rivers=new SavedRiver[riverViews.Count]};
         for(int i=0;i<nodes.Count;i++)data.nodeAmounts[i]=nodes[i].Amount;
-        for(int i=0;i<buildings.Count;i++){var b=buildings[i];data.buildings[i]=new SavedBuilding{position=b.Position,type=b.Type,level=b.Level,work=b.Work,complete=b.Complete,upgrading=b.Upgrading};}
+        for(int i=0;i<buildings.Count;i++){var b=buildings[i];data.buildings[i]=new SavedBuilding{position=b.Position,type=b.Type,level=b.Level,work=b.Work,complete=b.Complete,upgrading=b.Upgrading,priorityCode=CampTaskRules.EncodePriority(b.Priority)};}
         for(int i=0;i<riverViews.Count;i++)data.rivers[i]=new SavedRiver{depth=riverViews[i].Flow.CopyDepth(),flux=riverViews[i].Flow.CopyFlux()};
         for(int i=0;i<workers.Count;i++){
             var w=workers[i];var p=w.Person;
@@ -1557,7 +1607,7 @@ public sealed class CampPrototype : MonoBehaviour
             throw new InvalidDataException("Некорректная дата или время.");
         foreach(int stock in s.stocks)if(stock<0)throw new InvalidDataException("Некорректные запасы.");
         foreach(int amount in s.nodeAmounts)if(amount<0)throw new InvalidDataException("Некорректный ресурс.");
-        foreach(var b in s.buildings)if(b==null||b.type<0||b.type>ConstructionRules.MaxBuildingType||b.level<0||b.level>s.era||(b.upgrading&&(!b.complete||b.level>=s.era))||float.IsNaN(b.work)||float.IsInfinity(b.work)||b.work<0)throw new InvalidDataException("Некорректная постройка.");
+        foreach(var b in s.buildings)if(b==null||b.type<0||b.type>ConstructionRules.MaxBuildingType||b.level<0||b.level>s.era||!CampTaskRules.ValidPriorityCode(b.priorityCode)||(b.upgrading&&(!b.complete||b.level>=s.era))||float.IsNaN(b.work)||float.IsInfinity(b.work)||b.work<0)throw new InvalidDataException("Некорректная постройка.");
         foreach(var w in s.residents){
             if(w==null||w.modelVariant<0||w.modelVariant>9||w.portraitIndex<0||w.portraitIndex>=300||
                (w.portraitGroup!="man"&&w.portraitGroup!="woman"&&w.portraitGroup!="boy"&&w.portraitGroup!="girl")||
@@ -1580,7 +1630,7 @@ public sealed class CampPrototype : MonoBehaviour
             stocks[ResourceKind.Berries]=data.stocks[0];stocks[ResourceKind.Water]=data.stocks[1];stocks[ResourceKind.Wood]=data.stocks[2];stocks[ResourceKind.Stone]=data.stocks[3];
             for(int i=0;i<nodes.Count;i++){nodes[i].Amount=data.nodeAmounts[i];nodes[i].Reserved=false;if(nodes[i].Visual!=null)nodes[i].Visual.SetActive(nodes[i].Amount>0);}
             for(int i=0;i<data.buildings.Length;i++){
-                var saved=data.buildings[i];var b=new Building{Position=saved.position,Type=saved.type,Level=saved.level,Work=saved.work,Complete=saved.complete,Upgrading=saved.upgrading};
+                var saved=data.buildings[i];var b=new Building{Position=saved.position,Type=saved.type,Level=saved.level,Work=saved.work,Complete=saved.complete,Upgrading=saved.upgrading,Priority=CampTaskRules.DecodePriority(saved.priorityCode)};
                 if(b.Complete)b.Structure=MakeEraBuilding(b.Position,b.Type,b.Level);
                 else b.Site=Primitive(PrimitiveType.Cylinder,b.Position+Vector3.up*.12f,new Vector3(9f,.10f,9f),outlineMat,"Construction site");
                 buildings.Add(b);
@@ -1597,7 +1647,7 @@ public sealed class CampPrototype : MonoBehaviour
                 var saved=data.residents[i];var w=workers[i];var p=w.Person;
                 if(saved.mother>=0)p.Mother=workers[saved.mother].Person;if(saved.father>=0)p.Father=workers[saved.father].Person;
                 if(saved.pregnancyFather>=0){p.PregnancyFather=workers[saved.pregnancyFather].Person;w.PregnancyMarker.SetActive(true);}
-                if(saved.target>=0){w.Target=nodes[saved.target];w.Target.Reserved=true;}if(saved.buildTarget>=0 && !SiteHasBuilder(buildings[saved.buildTarget],w))w.BuildTarget=buildings[saved.buildTarget];
+                if(saved.target>=0){w.Target=nodes[saved.target];w.Target.Reserved=true;}if(saved.buildTarget>=0 && buildings[saved.buildTarget].Priority>0 && !SiteHasBuilder(buildings[saved.buildTarget],w))w.BuildTarget=buildings[saved.buildTarget];
             }
             for(int i=0;i<riverViews.Count;i++)riverViews[i].Flow.Restore(data.rivers[i].depth,data.rivers[i].flux);
             random.State=data.randomState;
@@ -1668,6 +1718,13 @@ public sealed class CampPrototype : MonoBehaviour
         Rect panel=new Rect((UIWidth-width)*.5f,(UIHeight-44f)*.5f,width,44f);
         GUI.Box(panel,GUIContent.none,boxStyle);GUI.Label(new Rect(panel.x+8,panel.y+3,panel.width-16,panel.height-6),message,hint);
     }
+    void DrawZoneNotification()
+    {
+        if(!ZoneNotificationActive())return;
+        if(GUI.Button(ZoneNotificationRect(),"Ресурсы в зоне закончились\nНажмите, чтобы перейти к месту")){
+            cameraTarget=exhaustedZonePosition;ClampCameraTarget();ApplyCameraTransform();
+        }
+    }
     void DrawCursorTooltip()
     {
         if(string.IsNullOrEmpty(GUI.tooltip))return;
@@ -1705,7 +1762,7 @@ public sealed class CampPrototype : MonoBehaviour
         GUI.matrix=Matrix4x4.Scale(new Vector3(UIScale*LeftScale,UIScale*LeftScale,1f));
         DrawLeftInterface();
         GUI.matrix=worldMatrix;
-        DrawCenterHint();DrawCursorTooltip();
+        DrawCenterHint();DrawZoneNotification();DrawCursorTooltip();
     }
     void DrawLeftInterface()
     {

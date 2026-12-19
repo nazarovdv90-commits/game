@@ -26,6 +26,6 @@ using UnityEngine;
 }
 [Serializable] public sealed class SavedBuilding
 {
-    public Vector3 position;public int type,level;public float work;public bool complete,upgrading;
+    public Vector3 position;public int type,level,priorityCode;public float work;public bool complete,upgrading;
 }
 [Serializable] public sealed class SavedRiver { public float[] depth,flux; }
