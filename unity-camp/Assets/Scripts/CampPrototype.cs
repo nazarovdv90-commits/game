@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-K";
+    const string MapVersion = "MAP-2026-12-18-L";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -44,6 +44,8 @@ public sealed class CampPrototype : MonoBehaviour
         public bool Child;
         public string PortraitGroup;
         public int PortraitIndex, DisplayNumber;
+        public Demography.Person Person;
+        public GameObject PregnancyMarker;
     }
     readonly List<ResourceNode> nodes = new List<ResourceNode>();
     readonly List<Worker> workers = new List<Worker>();
@@ -74,7 +76,9 @@ public sealed class CampPrototype : MonoBehaviour
     Texture2D minimapTexture;
     readonly Dictionary<string,Texture2D> portraitPages=new Dictionary<string,Texture2D>();
     bool populationExpanded;
-    Vector2 populationScroll;
+    Vector2 populationScroll, familyScroll;
+    Worker selectedResident;
+    bool familyExpanded;
     readonly Dictionary<Material,Material> seasonalLeafMaterials=new Dictionary<Material,Material>();
     readonly Dictionary<Material,Color> seasonalLeafBaseColors=new Dictionary<Material,Color>();
     readonly Dictionary<Material,Color> seasonalBarkBaseColors=new Dictionary<Material,Color>();
@@ -373,7 +377,7 @@ public sealed class CampPrototype : MonoBehaviour
         seasonalTimer=0f;snowClock=0f;lastSnowStep=-1;
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
-        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;
+        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
         PrepareWaterProfiles();
         var heights = new float[257,257];
@@ -470,16 +474,20 @@ public sealed class CampPrototype : MonoBehaviour
         bool child=variant>=8, elder=variant==6||variant==7;float scale = (child ? 0.72f : 1f) * 4f;
         var root=new GameObject(child?"Child":"Inhabitant");root.transform.position=p+Vector3.up*scale;root.transform.localScale=Vector3.one*scale;objects.Add(root);
         Transform body=root.transform;
-        ModelPart(body,"Torso",bodyMesh,skinMat,new Vector3(0,.16f,0),new Vector3(.43f,.62f,.25f));
+        bool female=variant%2==1;
+        int age=child?random.Next(4,13):(elder?random.Next(45,56):random.Next(18,41));
+        var person=Demography.Create(random,female,day-age*SeasonCalendar.DaysPerYear);
+        ModelPart(body,"Torso",bodyMesh,skinMat,new Vector3(0,.16f,0),new Vector3(female?.38f:.47f,.62f,female?.24f:.28f));
         ModelPart(body,"Pelvis",bodyMesh,skinMat,new Vector3(0,-.18f,0),new Vector3(.37f,.31f,.25f));
         ModelPart(body,"Head",bodyMesh,skinMat,new Vector3(0,.65f,0),new Vector3(.22f,.29f,.22f));
         Material hair=elder?elderHairMat:hairMat;
         ModelPart(body,"Hair",bodyMesh,hair,new Vector3(0,.71f,-.025f),new Vector3(.235f,.23f,.235f));
-        if(variant%2==1)ModelPart(body,"Long hair",bodyMesh,hair,new Vector3(0,.53f,-.105f),new Vector3(.22f,.40f,.14f));
+        if(female)ModelPart(body,"Long hair",bodyMesh,hair,new Vector3(0,.53f,-.105f),new Vector3(.22f,.40f,.14f));
+        if(!female&&!child)ModelPart(body,"Beard",bodyMesh,hair,new Vector3(0,.57f,.075f),new Vector3(.18f,.14f,.13f));
         ModelPart(body,"Left eye",bodyMesh,eyeMat,new Vector3(-.047f,.66f,.102f),new Vector3(.025f,.016f,.012f));
         ModelPart(body,"Right eye",bodyMesh,eyeMat,new Vector3(.047f,.66f,.102f),new Vector3(.025f,.016f,.012f));
         ModelPart(body,"Hide wrap",garmentMesh,humanMat,new Vector3(0,-.17f,0),Vector3.one);
-        if(variant%2==1)ModelPart(body,"Hide top",bodyMesh,humanMat,new Vector3(0,.23f,0),new Vector3(.44f,.28f,.265f));
+        if(female)ModelPart(body,"Hide top",bodyMesh,humanMat,new Vector3(0,.23f,0),new Vector3(.44f,.28f,.265f));
         var leftArm=Joint(body,"Left shoulder",new Vector3(-.25f,.37f,0));var rightArm=Joint(body,"Right shoulder",new Vector3(.25f,.37f,0));
         var leftLeg=Joint(body,"Left hip",new Vector3(-.10f,-.29f,0));var rightLeg=Joint(body,"Right hip",new Vector3(.10f,-.29f,0));
         foreach(var arm in new[]{leftArm,rightArm}){
@@ -496,9 +504,11 @@ public sealed class CampPrototype : MonoBehaviour
         int ordinal=0;foreach(var resident in workers)if(resident.PortraitGroup==group)ordinal++;
         int capacity=child?200:300;
         int portrait=(ordinal*2+(elder?1:0))%capacity;
+        var marker=Primitive(PrimitiveType.Sphere,p+Vector3.up*(scale*2f),new Vector3(1.2f,1.2f,1.2f),berryMat,"Pregnancy marker");
+        marker.transform.SetParent(body,true);marker.SetActive(false);
         return new Worker{Visual=body,Home=p,Child=child,HeightOffset=scale,Phase=variant*.55f,
             LeftArm=leftArm,RightArm=rightArm,LeftLeg=leftLeg,RightLeg=rightLeg,
-            PortraitGroup=group,PortraitIndex=portrait,DisplayNumber=workers.Count+1};
+            PortraitGroup=group,PortraitIndex=portrait,DisplayNumber=workers.Count+1,Person=person,PregnancyMarker=marker};
     }
     void AnimateWorker(Worker w,bool moving,float dt)
     {
@@ -606,7 +616,8 @@ public sealed class CampPrototype : MonoBehaviour
     {
         Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x,Screen.height-p.y);
         return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
-            ||PopulationTabRect().Contains(guiPoint)||(populationExpanded&&PopulationPanelRect().Contains(guiPoint));
+            ||PopulationTabRect().Contains(guiPoint)||(populationExpanded&&PopulationPanelRect().Contains(guiPoint))
+            ||(selectedResident!=null&&ResidentPanelRect().Contains(guiPoint));
     }
     bool CursorPointOnDragPlane(float height,out Vector3 point)
     {
@@ -683,9 +694,131 @@ public sealed class CampPrototype : MonoBehaviour
         int need=workers.Count*2;bool shortage=stocks[ResourceKind.Berries]<need||stocks[ResourceKind.Water]<need;
         stocks[ResourceKind.Berries]=Mathf.Max(0,stocks[ResourceKind.Berries]-need);stocks[ResourceKind.Water]=Mathf.Max(0,stocks[ResourceKind.Water]-need);
         if(shortage){health--;message="Не хватает еды или воды.";}else if(health<3)health++;day++;
+        UpdateDemography();
         if(health<=0){finished=true;success=false;message="Община не справилась. Создайте новый мир и попробуйте снова.";}
         else if(!success&&day>=5&&stocks[ResourceKind.Berries]>=30&&stocks[ResourceKind.Water]>=20){success=true;message="Община пережила первые дни! Можно продолжать игру.";}
     }
+    void UpdateDemography()
+    {
+        // Births are handled after the normal worker update, never during its iteration.
+        int existing=workers.Count;
+        for(int i=0;i<existing;i++){
+            Worker mother=workers[i];var person=mother.Person;
+            if(person.Pregnant && day>=person.DueDay){
+                var father=person.PregnancyFather;
+                bool female=random.Next(2)==1;
+                Vector3 birthPlace=Ground(mother.Visual.position);
+                var child=CreatePerson(birthPlace,female?9:8);
+                child.Person=Demography.Create(random,female,day,person,father);
+                child.Home=birthPlace;workers.Add(child);
+                person.PregnancyFather=null;person.NextPregnancyDay=day+Demography.RecoveryDays;
+                if(mother.PregnancyMarker!=null)mother.PregnancyMarker.SetActive(false);
+                message="В общине родился ребёнок.";
+            }
+        }
+        foreach(var resident in workers)UpdateGrowth(resident);
+        if(day%30!=1)return;
+        int reserved=workers.Count;foreach(var w in workers)if(w.Person.Pregnant)reserved++;
+        foreach(var mother in workers){
+            if(reserved>=Demography.PopulationLimit)break;
+            var p=mother.Person;
+            if(!p.Female||p.Pregnant||p.Infertile||p.Age(day)<Demography.AdultYears||day<p.NextPregnancyDay)continue;
+            var candidates=new List<Worker>();
+            foreach(var father in workers){var f=father.Person;
+                if(!f.Female&&!f.Infertile&&f.Age(day)>=Demography.AdultYears&&!Demography.Related(p,f))candidates.Add(f);
+            }
+            if(candidates.Count==0)continue;
+            Worker partner=candidates[random.Next(candidates.Count)];
+            if(Demography.TryConceive(p,partner.Person,day,random)){
+                reserved++;if(mother.PregnancyMarker!=null)mother.PregnancyMarker.SetActive(true);
+            }
+        }
+    }
+    void UpdateGrowth(Worker w)
+    {
+        int age=w.Person.Age(day);bool child=age<Demography.AdultYears;
+        float scale=4f*Mathf.Lerp(.4f,1f,Mathf.Clamp01((float)age/Demography.AdultYears));
+        w.Visual.localScale=Vector3.one*scale;w.HeightOffset=scale;
+        Vector3 pos=w.Visual.position;pos.y=Ground(pos).y+scale;w.Visual.position=pos;
+        if(w.Child&&!child){
+            w.PortraitGroup=w.Person.Female?"woman":"man";
+            int count=0;foreach(var resident in workers)if(resident!=w&&resident.PortraitGroup==w.PortraitGroup)count++;
+            w.PortraitIndex=(count*2)%300;
+            if(!w.Person.Female)ModelPart(w.Visual,"Beard",bodyMesh,hairMat,new Vector3(0,.57f,.075f),new Vector3(.18f,.14f,.13f));
+        }
+        w.Child=child;
+    }
+    void SelectResident(Worker resident)
+    {
+        selectedResident=resident;familyExpanded=false;familyScroll=Vector2.zero;
+        cameraTarget=resident.Visual.position;ClampCameraTarget();ApplyCameraTransform();
+    }
+    Rect ResidentPanelRect()
+    {
+        float width=300f;float x=Mathf.Min(320f,Mathf.Max(0f,Screen.width-width-10f));
+        return new Rect(x,90,width,Mathf.Max(260f,Mathf.Min(620f,Screen.height-100f)));
+    }
+    Worker FindResident(Demography.Person person)
+    {
+        if(person==null)return null;foreach(var w in workers)if(w.Person==person)return w;return null;
+    }
+    bool IsSibling(Demography.Person a,Demography.Person b)
+    {
+        return a!=b&&((a.Mother!=null&&a.Mother==b.Mother)||(a.Father!=null&&a.Father==b.Father));
+    }
+    void DrawResidentPanel()
+    {
+        if(selectedResident==null)return;
+        Rect panel=ResidentPanelRect();GUI.Box(panel,GUIContent.none,boxStyle);
+        GUILayout.BeginArea(new Rect(panel.x+10,panel.y+8,panel.width-20,panel.height-16));
+        GUILayout.BeginHorizontal();GUILayout.Label("ЖИТЕЛЬ "+selectedResident.DisplayNumber,titleStyle);
+        if(GUILayout.Button("×",GUILayout.Width(28))){selectedResident=null;GUILayout.EndHorizontal();GUILayout.EndArea();return;}GUILayout.EndHorizontal();
+        var p=selectedResident.Person;
+        Rect portrait=GUILayoutUtility.GetRect(64,64,GUILayout.Width(64));DrawPortrait(selectedResident,portrait);
+        int lived=Mathf.Max(0,day-p.BirthDay);int years=lived/SeasonCalendar.DaysPerYear,months=(lived%SeasonCalendar.DaysPerYear)/30;
+        GUILayout.Label("Возраст: "+years+" лет, "+months+" мес.",labelStyle);
+        GUILayout.Label("Интеллект: "+p.Intelligence+" / 100    Сила: "+p.Strength+" / 100",labelStyle);
+        GUILayout.Label("Ловкость: "+p.Dexterity+" / 100    Плодовитость: "+p.Fertility+" / 10",labelStyle);
+        GUILayout.Label("Состояния: "+Demography.DiseaseNames[p.Diseases[0]]+", "+Demography.DiseaseNames[p.Diseases[1]],labelStyle);
+        if(p.Pregnant)GUILayout.Label("Беременность: осталось "+Mathf.Max(0,p.DueDay-day)+" дн. · маркер на карте",labelStyle);
+        if(GUILayout.Button(familyExpanded?"▼ Семейное древо":"▶ Семейное древо"))familyExpanded=!familyExpanded;
+        if(familyExpanded){
+            var relatives=new List<Worker>();var labels=new List<string>();
+            // Traverse known parent/child links, so grandparents and later generations
+            // remain reachable. Founders have no invented relatives.
+            var visited=new HashSet<Demography.Person>();var queue=new Queue<Demography.Person>();
+            visited.Add(p);queue.Enqueue(p);
+            while(queue.Count>0){
+                var current=queue.Dequeue();
+                foreach(var candidate in workers){var other=candidate.Person;
+                    bool linked=current.Mother==other||current.Father==other||other.Mother==current||other.Father==current;
+                    if(!linked||!visited.Add(other))continue;
+                    queue.Enqueue(other);string relation="Родственник";
+                    if(other==p.Mother)relation="Мать";else if(other==p.Father)relation="Отец";
+                    else if(other.Mother==p||other.Father==p)relation="Ребёнок";
+                    else if(IsSibling(p,other))relation="Брат / сестра";
+                    else if((p.Mother!=null&&(other==p.Mother.Mother||other==p.Mother.Father))||
+                            (p.Father!=null&&(other==p.Father.Mother||other==p.Father.Father)))relation="Бабушка / дедушка";
+                    AddRelative(relatives,labels,candidate,relation);
+                }
+            }
+            if(relatives.Count==0)GUILayout.Label("Родственники не записаны",labelStyle);
+            else{
+                float available=Mathf.Max(70f,panel.height-335f);
+                familyScroll=GUILayout.BeginScrollView(familyScroll,GUILayout.Height(available));
+                for(int i=0;i<relatives.Count;i++){
+                    Rect row=GUILayoutUtility.GetRect(220,48,GUILayout.ExpandWidth(true));
+                    if(GUI.Button(row,GUIContent.none,boxStyle))SelectResident(relatives[i]);
+                    DrawPortrait(relatives[i],new Rect(row.x+2,row.y+2,44,44));
+                    GUI.Label(new Rect(row.x+52,row.y+4,row.width-55,40),labels[i]+" · Житель "+relatives[i].DisplayNumber,labelStyle);
+                }
+                GUILayout.EndScrollView();
+            }
+        }
+        GUILayout.EndArea();
+    }
+    void AddRelative(List<Worker> relatives,List<string> labels,Worker relative,string label)
+    {if(relative!=null){relatives.Add(relative);labels.Add(label);}}
     void BuildMinimap(TerrainData data)
     {
         // Static overview regenerated with the world; markers are drawn separately.
@@ -868,7 +1001,7 @@ public sealed class CampPrototype : MonoBehaviour
         populationScroll=GUI.BeginScrollView(viewport,populationScroll,content);
         for(int i=0;i<workers.Count;i++){
             Worker resident=workers[i];Rect row=new Rect(0,i*rowHeight,content.width,rowHeight-2);
-            GUI.Box(row,GUIContent.none,boxStyle);
+            if(GUI.Button(row,GUIContent.none,boxStyle))SelectResident(resident);
             DrawPortrait(resident,new Rect(row.x+5,row.y+4,54,54));
             string description=resident.PortraitGroup=="man"?"Мужчина":resident.PortraitGroup=="woman"?"Женщина":resident.PortraitGroup=="boy"?"Мальчик":"Девочка";
             GUI.Label(new Rect(row.x+67,row.y+9,row.width-70,44),"Житель "+resident.DisplayNumber+"\n"+description,labelStyle);
@@ -944,5 +1077,6 @@ public sealed class CampPrototype : MonoBehaviour
         GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
         DrawPopulation();
+        DrawResidentPanel();
     }
 }
