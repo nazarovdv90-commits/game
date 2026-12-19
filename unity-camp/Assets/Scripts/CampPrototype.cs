@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-P";
+    const string MapVersion = "MAP-2026-12-18-Q";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -62,7 +62,7 @@ public sealed class CampPrototype : MonoBehaviour
     readonly List<Building> buildings = new List<Building>();
     readonly List<Mesh> buildingMeshes = new List<Mesh>();
     int buildingMode=-1,era;bool constructionExpanded;
-    Material shelterThatchMat,shelterHideMat,daubMat,brickMat,stoneWallMat,concreteMat,splitTimberMat,ashMat;
+    Material shelterThatchMat,shelterHideMat,daubMat,brickMat,stoneWallMat,concreteMat,splitTimberMat,ashMat,reedsMat,furMat,packedEarthMat;
     readonly List<RiverView> riverViews = new List<RiverView>();
     float riverAccumulator, riverVisualAccumulator;
     readonly List<GameObject> objects = new List<GameObject>();
@@ -155,6 +155,7 @@ public sealed class CampPrototype : MonoBehaviour
         daubMat=NatureMaterial("house_daub");brickMat=NatureMaterial("house_brick");
         stoneWallMat=NatureMaterial("house_stone");concreteMat=NatureMaterial("house_concrete");
         splitTimberMat=NatureMaterial("timber_split");ashMat=NatureMaterial("hearth_ash");
+        reedsMat=NatureMaterial("building_woven_reeds");furMat=NatureMaterial("building_fur");packedEarthMat=NatureMaterial("building_clay");
         var thatch=Resources.Load<Texture2D>("shelter_thatch");var shelterHide=Resources.Load<Texture2D>("shelter_hide");
         if(thatch!=null){thatch.wrapMode=TextureWrapMode.Repeat;shelterThatchMat.mainTexture=thatch;}
         if(shelterHide!=null){shelterHide.wrapMode=TextureWrapMode.Repeat;shelterHideMat.mainTexture=shelterHide;}
@@ -733,8 +734,8 @@ public sealed class CampPrototype : MonoBehaviour
         AnimateWorker(w,Vector2.Distance(planar,new Vector2(target.x,target.z))>2f,dt);
         if(Vector2.Distance(planar,new Vector2(target.x,target.z))>2f)return;
         if(!w.Returning){w.Work+=dt;if(w.Work>=3f)w.Returning=true;}
-        else{int bonus=(w.Target.Kind==ResourceKind.Berries&&HasCompletedBuilding(4))||
-            ((w.Target.Kind==ResourceKind.Wood||w.Target.Kind==ResourceKind.Stone)&&HasCompletedBuilding(2))?1:0;
+        else{int bonus=ConstructionRules.HaulBonus((int)w.Target.Kind,HasCompletedBuilding(2),HasCompletedBuilding(4),
+                HasCompletedBuilding(5),HasCompletedBuilding(6),HasCompletedBuilding(7));
             int amount=Mathf.Min(4+bonus,w.Target.Amount);stocks[w.Target.Kind]+=amount;if(w.Target.Kind!=ResourceKind.Water)w.Target.Amount-=amount;w.Target.Reserved=false;if(w.Target.Amount<=0&&w.Target.Visual!=null)w.Target.Visual.SetActive(false);w.Target=null;}
     }
     void EndDay()
@@ -813,6 +814,7 @@ public sealed class CampPrototype : MonoBehaviour
     GameObject MakeUtilityBuilding(Vector3 position,int type,int level)
     {
         // Purpose-specific parts are hand-generated prototype geometry, not scanned models.
+        if(type>=5)return MakeOutdoorWorkplace(position,type,level);
         var root=level==0?new GameObject(type==2?"Early store":type==3?"Early workshop":"Early hearth"):
             MakeEraBuilding(position,0,level);
         if(level==0){root.transform.position=position;objects.Add(root);}
@@ -834,6 +836,45 @@ public sealed class CampPrototype : MonoBehaviour
             var table=Primitive(PrimitiveType.Cube,position+new Vector3(0,1.2f,-5.5f),new Vector3(3,.25f,1.4f),splitTimberMat,"Work surface");table.transform.SetParent(root.transform,true);
             for(int i=-1;i<=1;i+=2){var leg=Primitive(PrimitiveType.Cylinder,position+new Vector3(i*1.1f,.6f,-5.5f),new Vector3(.22f,.6f,.22f),woodMat,"Work support");leg.transform.SetParent(root.transform,true);}
             var stone=Primitive(PrimitiveType.Sphere,position+new Vector3(.5f,1.45f,-5.5f),new Vector3(.6f,.3f,.5f),rockMat,"Working stone");stone.transform.SetParent(root.transform,true);
+        }
+        return root;
+    }
+    GameObject AddWorkPart(GameObject root,PrimitiveType primitive,Vector3 localPosition,Vector3 scale,Material material,string name)
+    {
+        var part=Primitive(primitive,root.transform.position+localPosition,scale,material,name);
+        part.transform.SetParent(root.transform,true);return part;
+    }
+    GameObject MakeOutdoorWorkplace(Vector3 position,int type,int level)
+    {
+        // Reusable practical equipment; later-era forms remain provisional.
+        var root=new GameObject(type==5?"Water carriers":type==6?"Drying rack":"Stone knapping area");
+        root.transform.position=position;objects.Add(root);
+        AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(0,.10f,0),new Vector3(7f,.08f,6f),packedEarthMat,"Compacted working ground");
+        if(type==5){
+            // Hide containers suspended from a timber carrier.
+            for(int i=-1;i<=1;i+=2){
+                AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(i*2.5f,1.6f,0),new Vector3(.25f,1.6f,.25f),splitTimberMat,"Carrier post");
+                AddWorkPart(root,PrimitiveType.Sphere,new Vector3(i*1.15f,1.5f,0),new Vector3(1.1f,1.5f,.8f),shelterHideMat,"Water skin");
+            }
+            var beam=AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(0,3.15f,0),new Vector3(.22f,2.65f,.22f),splitTimberMat,"Carrier beam");beam.transform.rotation=Quaternion.Euler(0,0,90);
+            AddWorkPart(root,PrimitiveType.Cube,new Vector3(0,.16f,1.6f),new Vector3(3.8f,.1f,1.2f),reedsMat,"Woven mat");
+        }else if(type==6){
+            for(int i=-1;i<=1;i+=2)AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(i*2.6f,1.6f,0),new Vector3(.24f,1.6f,.24f),splitTimberMat,"Rack post");
+            for(int j=0;j<2;j++){
+                var beam=AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(0,2.3f+j*.75f,0),new Vector3(.18f,2.7f,.18f),splitTimberMat,"Rack rail");beam.transform.rotation=Quaternion.Euler(0,0,90);
+            }
+            for(int i=-1;i<=1;i++){
+                AddWorkPart(root,PrimitiveType.Cube,new Vector3(i*1.35f,2.2f,0),new Vector3(1.1f,.08f,1.0f),reedsMat,"Drying mat");
+                for(int j=-1;j<=1;j++)AddWorkPart(root,PrimitiveType.Sphere,new Vector3(i*1.35f+j*.28f,2.33f,0),new Vector3(.22f,.20f,.22f),berryMat,"Drying berries");
+            }
+            AddWorkPart(root,PrimitiveType.Cube,new Vector3(-2.65f,1.2f,0),new Vector3(.08f,1.3f,1f),furMat,"Hide windbreak");
+        }else{
+            AddWorkPart(root,PrimitiveType.Cylinder,new Vector3(0,.14f,0),new Vector3(4.4f,.08f,4.4f),reedsMat,"Working mat");
+            for(int i=0;i<6;i++){
+                float a=i*Mathf.PI*2/6f;
+                AddWorkPart(root,PrimitiveType.Sphere,new Vector3(Mathf.Cos(a)*1.6f,.25f,Mathf.Sin(a)*1.6f),new Vector3(.6f,.35f,.45f),rockMat,"Stone blank");
+            }
+            AddWorkPart(root,PrimitiveType.Sphere,new Vector3(0,.45f,0),new Vector3(1.3f,.65f,1.0f),rockMat,"Working stone");
         }
         return root;
     }
@@ -1082,6 +1123,7 @@ public sealed class CampPrototype : MonoBehaviour
         if(flowerPatches!=null){var filter=flowerPatches.GetComponent<MeshFilter>();if(filter!=null&&filter.sharedMesh!=null)Destroy(filter.sharedMesh);}
         foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
         if(fallenLeavesMat!=null)Destroy(fallenLeavesMat);if(flowersMat!=null)Destroy(flowersMat);
+        if(reedsMat!=null)Destroy(reedsMat);if(furMat!=null)Destroy(furMat);if(packedEarthMat!=null)Destroy(packedEarthMat);
         if(splitTimberMat!=null)Destroy(splitTimberMat);if(ashMat!=null)Destroy(ashMat);
         if(daubMat!=null)Destroy(daubMat);if(brickMat!=null)Destroy(brickMat);if(stoneWallMat!=null)Destroy(stoneWallMat);if(concreteMat!=null)Destroy(concreteMat);
         if(shelterThatchMat!=null)Destroy(shelterThatchMat);if(shelterHideMat!=null)Destroy(shelterHideMat);
@@ -1215,6 +1257,10 @@ public sealed class CampPrototype : MonoBehaviour
         if(GUILayout.Button("Склад")){buildingMode=2;constructionExpanded=false;message="Выберите место для склада.";}
         if(GUILayout.Button("Мастерская")){buildingMode=3;constructionExpanded=false;message="Выберите место для мастерской.";}
         if(GUILayout.Button("Очаг")){buildingMode=4;constructionExpanded=false;message="Выберите место для очага.";}
+        GUILayout.EndHorizontal();GUILayout.BeginHorizontal();
+        if(GUILayout.Button("Вода")){buildingMode=5;constructionExpanded=false;message="Выберите место для водных запасов.";}
+        if(GUILayout.Button("Сушилка")){buildingMode=6;constructionExpanded=false;message="Выберите место для сушилки.";}
+        if(GUILayout.Button("Камень")){buildingMode=7;constructionExpanded=false;message="Выберите место для обработки камня.";}
         GUILayout.EndHorizontal();
         if(GUILayout.Button("Улучшить выбранное здание")){buildingMode=100;constructionExpanded=false;message="Укажите ЛКМ землю рядом со старой постройкой.";}
         GUILayout.Label("Стройка/улучшение: 8 дерева, 4 камня.",labelStyle);
@@ -1333,7 +1379,7 @@ public sealed class CampPrototype : MonoBehaviour
             throw new InvalidDataException("Некорректная дата или время.");
         foreach(int stock in s.stocks)if(stock<0)throw new InvalidDataException("Некорректные запасы.");
         foreach(int amount in s.nodeAmounts)if(amount<0)throw new InvalidDataException("Некорректный ресурс.");
-        foreach(var b in s.buildings)if(b==null||b.type<0||b.type>4||b.level<0||b.level>s.era||(b.upgrading&&(!b.complete||b.level>=s.era))||float.IsNaN(b.work)||float.IsInfinity(b.work)||b.work<0)throw new InvalidDataException("Некорректная постройка.");
+        foreach(var b in s.buildings)if(b==null||b.type<0||b.type>ConstructionRules.MaxBuildingType||b.level<0||b.level>s.era||(b.upgrading&&(!b.complete||b.level>=s.era))||float.IsNaN(b.work)||float.IsInfinity(b.work)||b.work<0)throw new InvalidDataException("Некорректная постройка.");
         foreach(var w in s.residents){
             if(w==null||w.modelVariant<0||w.modelVariant>9||w.portraitIndex<0||w.portraitIndex>=300||
                (w.portraitGroup!="man"&&w.portraitGroup!="woman"&&w.portraitGroup!="boy"&&w.portraitGroup!="girl")||

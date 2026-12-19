@@ -18,12 +18,12 @@ The prototype shelters are illustrative, not a verified reconstruction of Star C
 
 ## Implemented now
 
-Seven labeled prototype stages, two early-camp shelter types, storage, workshop and hearth, simplified placeholder buildings for later stages, player-directed upgrades, stage requirements, material consumption, autonomous adult builders, seasonal roof snow, and local save state (not yet editor-tested). Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Storage, workshop and hearth provide small provisional gathering/building bonuses; housing and production chains are not implemented. Later-stage base building variants share geometry.
+Seven labeled prototype stages, two early-camp shelter types, storage, workshop, hearth, water carriers, drying rack and stone-knapping work area, simplified placeholder buildings for later stages, player-directed upgrades, stage requirements, material consumption, autonomous adult builders, seasonal roof snow, and local save state (not yet editor-tested). Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Storage, workshop and hearth provide small provisional gathering/building bonuses; housing and production chains are not implemented. Later-stage base building variants share geometry.
 
 ## Not implemented / open decisions
 
 - Integration-test save/load of the world and implement migrations when the generator or schema changes. The current local save has not been tested in Unity.
 - Detailed source-backed reconstruction of a consistent British regional trajectory through the modern day; current stage dates and shapes are broad illustrations.
 - Full research and production chains and meaningful social-development simulation; current transitions use provisional counts and resource costs, not approved historical rules.
-- Photorealistic 3D assets, an appropriate pipeline, high-quality lighting, tests, and performance validation in the target Unity editor.
+- The requested 30–80 genuinely distinct buildings per era are not implemented; the menu currently has eight options, some reusing base geometry. Photorealistic 3D assets, an appropriate pipeline, high-quality lighting, tests, and performance validation in the target Unity editor remain outstanding.
 - Habitation, navigation, construction collision, cancellation/refunds and a building-specific inspect/upgrade panel.
