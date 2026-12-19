@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-C";
+    const string MapVersion = "MAP-2026-12-18-D";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -23,6 +23,15 @@ public sealed class CampPrototype : MonoBehaviour
         public GameObject Visual;
         public bool Reserved;
     }
+    sealed class RiverView
+    {
+        public Mesh Mesh;
+        public Vector3[] Vertices, BaseVertices;
+        public RiverFlow Flow;
+        public Renderer Renderer;
+        public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
+        public float TextureOffset;
+    }
     sealed class Worker
     {
         public Transform Visual;
@@ -36,6 +45,8 @@ public sealed class CampPrototype : MonoBehaviour
     }
     readonly List<ResourceNode> nodes = new List<ResourceNode>();
     readonly List<Worker> workers = new List<Worker>();
+    readonly List<RiverView> riverViews = new List<RiverView>();
+    float riverAccumulator, riverVisualAccumulator;
     readonly List<GameObject> objects = new List<GameObject>();
     readonly Dictionary<ResourceKind, int> stocks = new Dictionary<ResourceKind, int>();
     Terrain terrain;
@@ -182,15 +193,16 @@ public sealed class CampPrototype : MonoBehaviour
         }
         for(int i=0;i<2;i++)lakeLevels[i]=RawStreamSurface(LakeStream(i),LakeCenter(i).y);
     }
-    float DryGrassland(float x,float z)
+    // Stylized small-scale biome patches, not a claim about a real geographic region.
+    // x = forest, y = steppe, z = savanna-like open woodland.
+    Vector3 BiomeWeights(float x,float z)
     {
-        // Small, irregular dry clearings within the same regional landscape.
-        float off=(seed%100000)*.001f;
-        float patch=Noise(x,z,.003f,off+71f);
+        float off=(seed%100000)*.001f;float variation=Noise(x,z,.003f,off+71f);
         Vector2 p=new Vector2(x,z);
-        float a=SoftMask(80f,340f,Vector2.Distance(p,new Vector2(MapSize*.26f,MapSize*.30f)));
-        float b=SoftMask(70f,300f,Vector2.Distance(p,new Vector2(MapSize*.74f,MapSize*.22f)));
-        return Mathf.Clamp01(Mathf.Max(a,b)*Mathf.Lerp(.65f,1f,patch));
+        float steppe=SoftMask(90f,370f,Vector2.Distance(p,new Vector2(MapSize*.26f,MapSize*.30f)))*Mathf.Lerp(.72f,1f,variation);
+        float savanna=SoftMask(90f,340f,Vector2.Distance(p,new Vector2(MapSize*.74f,MapSize*.22f)))*Mathf.Lerp(.72f,1f,variation);
+        float sum=steppe+savanna;if(sum>1f){steppe/=sum;savanna/=sum;}
+        return new Vector3(Mathf.Max(0f,1f-steppe-savanna),steppe,savanna);
     }
     TerrainLayer MakeTerrainLayer(string textureName)
     {
@@ -204,12 +216,12 @@ public sealed class CampPrototype : MonoBehaviour
     void ApplyTerrainMaterials(TerrainData data)
     {
         terrainTexturesReady=true;
-        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("dry_grass"),MakeTerrainLayer("cliff")};
-        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,3];
+        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("steppe_soil"),MakeTerrainLayer("savanna_soil"),MakeTerrainLayer("cliff")};
+        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,4];
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
-            float u=(float)x/(res-1),v=(float)z/(res-1);float dry=DryGrassland(u*MapSize,v*MapSize);
+            float u=(float)x/(res-1),v=(float)z/(res-1);Vector3 biome=BiomeWeights(u*MapSize,v*MapSize);
             float slope=data.GetSteepness(u,v);float rock=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(23f,47f,slope));
-            maps[z,x,0]=(1f-dry)*(1f-rock);maps[z,x,1]=dry*(1f-rock);maps[z,x,2]=rock;
+            maps[z,x,0]=biome.x*(1f-rock);maps[z,x,1]=biome.y*(1f-rock);maps[z,x,2]=biome.z*(1f-rock);maps[z,x,3]=rock;
         }
         data.SetAlphamaps(0,0,maps);
     }
@@ -261,7 +273,14 @@ public sealed class CampPrototype : MonoBehaviour
                 uv[i*2]=new Vector2(0,i*.12f);uv[i*2+1]=new Vector2(1,i*.12f);
                 if(i<samples){int a=i*2,k=i*6;triangles[k]=a;triangles[k+1]=a+2;triangles[k+2]=a+1;triangles[k+3]=a+1;triangles[k+4]=a+2;triangles[k+5]=a+3;}
             }
-            CreateWaterMesh("Stream "+(stream+1),vertices,uv,triangles);
+            // Finite-volume water cells follow the generated riverbed.
+            var bed=new float[samples+1];for(int i=0;i<bed.Length;i++)bed[i]=vertices[i*2].y-.06f-1.4f;
+            float spacing=0f;for(int i=0;i<samples;i++){
+                Vector3 a=(vertices[i*2]+vertices[i*2+1])*.5f,b=(vertices[(i+1)*2]+vertices[(i+1)*2+1])*.5f;
+                spacing+=Vector2.Distance(new Vector2(a.x,a.z),new Vector2(b.x,b.z));
+            }spacing/=samples;
+            RiverView view=CreateWaterMesh("Stream "+(stream+1),vertices,uv,triangles);
+            view.Flow=new RiverFlow(bed,spacing,1.4f);riverViews.Add(view);
         }
         const int sides=96;
         for(int lake=0;lake<2;lake++){
@@ -276,16 +295,18 @@ public sealed class CampPrototype : MonoBehaviour
             CreateWaterMesh("Lake "+(lake+1),vertices,uv,triangles);
         }
     }
-    void CreateWaterMesh(string objectName,Vector3[] vertices,Vector2[] uv,int[] triangles)
+    RiverView CreateWaterMesh(string objectName,Vector3[] vertices,Vector2[] uv,int[] triangles)
     {
         var mesh=new Mesh();mesh.name=objectName;mesh.vertices=vertices;mesh.uv=uv;mesh.triangles=triangles;mesh.RecalculateNormals();mesh.RecalculateBounds();
-        var water=new GameObject(objectName);water.AddComponent<MeshFilter>().sharedMesh=mesh;water.AddComponent<MeshRenderer>().sharedMaterial=waterMat;objects.Add(water);
+        var water=new GameObject(objectName);water.AddComponent<MeshFilter>().sharedMesh=mesh;var renderer=water.AddComponent<MeshRenderer>();renderer.sharedMaterial=waterMat;objects.Add(water);mesh.MarkDynamic();
+        return new RiverView{Mesh=mesh,Vertices=vertices,BaseVertices=(Vector3[])vertices.Clone(),Renderer=renderer};
     }
     void GenerateWorld()
     {
         foreach (var obj in objects) if (obj != null) Destroy(obj); objects.Clear();
         if (terrain != null) { Destroy(terrain.gameObject); Destroy(terrain.terrainData); }
         if (outline != null) Destroy(outline.gameObject);
+        foreach(var river in riverViews)if(river.Mesh!=null)Destroy(river.Mesh);riverViews.Clear();riverAccumulator=0f;riverVisualAccumulator=0f;
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
         day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;
@@ -300,13 +321,13 @@ public sealed class CampPrototype : MonoBehaviour
         camp=Ground(new Vector3(MapSize*.48f,0,MapSize*.45f)); cameraTarget=camp;
         // Cluster woodland and leave the small dry clearings much more open.
         int trees=0;
-        for(int i=0;i<2200;i++)
+        for(int i=0;i<4000;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
             if(WaterMask(x,z)>.35f || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f) continue;
-            float dry=DryGrassland(x,z), grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
+            Vector3 biome=BiomeWeights(x,z);float grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
             double r=random.NextDouble();
-            if(r < Mathf.Lerp(.88f,.08f,dry)*Mathf.Lerp(.55f,1f,grove) && trees<450) { CreateNode(ResourceKind.Wood,p); trees++; }
+            if(r < biome.x*Mathf.Lerp(.30f,.94f,Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.30f,.70f,grove))) + biome.y*.025f + biome.z*.13f && trees<650) { CreateNode(ResourceKind.Wood,p); trees++; }
             else if(r<.82f) CreateNode(ResourceKind.Berries,p);
             else if(r<.92f) CreateNode(ResourceKind.Stone,p);
         }
@@ -429,6 +450,14 @@ public sealed class CampPrototype : MonoBehaviour
                     float factor=height/Mathf.Max(bounds.size.y,.01f);tree.transform.localScale*=factor;
                     bounds=renderers[0].bounds;foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                     tree.transform.position+=new Vector3(p.x-bounds.center.x,p.y-bounds.min.y,p.z-bounds.center.z);
+                    // A simple distant representation; the detailed imported tree remains LOD0.
+                    var farTrunk=Primitive(PrimitiveType.Cylinder,p+Vector3.up*(height*.25f),new Vector3(1.5f,height*.25f,1.5f),woodMat,"Tree LOD trunk");
+                    farTrunk.transform.SetParent(obj.transform,true);
+                    var farLeaves=new GameObject("Tree LOD foliage");farLeaves.transform.position=p+Vector3.up*(height*.28f);
+                    farLeaves.transform.localScale=new Vector3(height*.30f,height*.72f,height*.30f);farLeaves.transform.SetParent(obj.transform,true);
+                    farLeaves.AddComponent<MeshFilter>().sharedMesh=foliageMesh;var farRenderer=farLeaves.AddComponent<MeshRenderer>();farRenderer.sharedMaterial=grassMat;
+                    var lod=obj.AddComponent<LODGroup>();lod.SetLODs(new[]{new LOD(.08f,renderers),new LOD(.012f,new Renderer[]{farTrunk.GetComponent<Renderer>(),farRenderer})});lod.RecalculateBounds();
+                    obj.transform.rotation=Quaternion.Euler(0,(float)random.NextDouble()*360f,0);
                 }
             }else{
                 // Keep the prototype usable if the separately imported prefab is unavailable.
@@ -456,8 +485,32 @@ public sealed class CampPrototype : MonoBehaviour
         if(Input.GetKeyDown(KeyCode.Escape)) paused=!paused;
         if(paused||finished) return;
         float dt=Time.deltaTime; dayTime+=dt;
+        UpdateRiverSimulation(dt);
         foreach(var worker in workers) UpdateWorker(worker,dt);
         if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
+    }
+    void UpdateRiverSimulation(float dt)
+    {
+        // Bounded fixed steps maintain a stable, frame-rate-independent simulation.
+        const float step=.1f;riverAccumulator+=Mathf.Min(dt,.4f);riverVisualAccumulator+=dt;
+        while(riverAccumulator>=step){foreach(var river in riverViews)river.Flow.Step(step);riverAccumulator-=step;}
+        if(riverVisualAccumulator<.2f)return;
+        float visualDt=riverVisualAccumulator;riverVisualAccumulator=0f;
+        foreach(var river in riverViews){
+            for(int i=0;i<river.Flow.Count;i++){
+                int left=i*2,right=left+1;float y=river.Flow.Surface(i)+.06f;
+                float wet=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.01f,.2f,river.Flow.Depth(i)));
+                Vector3 middle=(river.BaseVertices[left]+river.BaseVertices[right])*.5f;
+                river.Vertices[left]=Vector3.Lerp(middle,river.BaseVertices[left],wet);
+                river.Vertices[right]=Vector3.Lerp(middle,river.BaseVertices[right],wet);
+                river.Vertices[left].y=y;river.Vertices[right].y=y;
+            }
+            river.Mesh.vertices=river.Vertices;river.Mesh.RecalculateNormals();river.Mesh.RecalculateBounds();
+            river.TextureOffset=Mathf.Repeat(river.TextureOffset-river.Flow.MeanFlux()*.003f*visualDt,1f);
+            river.Renderer.GetPropertyBlock(river.Properties);
+            river.Properties.SetVector("_MainTex_ST",new Vector4(1f,1f,0f,river.TextureOffset));
+            river.Renderer.SetPropertyBlock(river.Properties);
+        }
     }
     bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-360;}
     void CameraControls()
@@ -518,7 +571,7 @@ public sealed class CampPrototype : MonoBehaviour
             float w=440,h=340;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
             GUILayout.BeginArea(new Rect(menu.x+24,menu.y+22,w-48,h-44));
             GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · НОВАЯ ИГРА",titleStyle);GUILayout.Space(8);
-            GUILayout.Label("Мир: 2048 × 2048 м. Леса, сухие поляны, горы, холмы, овраги, небольшие ручьи и озёра создаются вместе.",labelStyle);
+            GUILayout.Label("Мир: 2048 × 2048 м. Густой лес, степь, редколесье в стиле саванны, горы, овраги, реки и озёра создаются вместе.",labelStyle);
             GUILayout.Space(8);GUILayout.Label("Размер зоны сбора (клетка 8 × 8 м):",labelStyle);
             zoneIndex=GUILayout.SelectionGrid(zoneIndex,new[]{"16 × 16","32 × 32","64 × 64"},3);
             GUILayout.Label("Зоны: 128 × 128 / 256 × 256 / 512 × 512 м",labelStyle);
