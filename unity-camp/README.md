@@ -86,3 +86,6 @@ Unity Editor в рабочей среде недоступен: проект **�
 
 ### Real-world assets (version S)
 A CC0 Poly Haven boulder mesh and selected CC0 photographic albedo/normal maps have been added alongside the existing prototype artwork; sources, limitations and attribution are in [REAL_ASSETS.md](REAL_ASSETS.md). Only a small fraction of stone nodes use the high-poly boulder until LODs are made. These additions have not been visually tested in Unity and do not constitute photorealistic buildings, characters, or a completed game.
+
+### Landscape update (version T)
+Water no longer uses the colourful water atlas; streams and lakes share a simple animated ripple-normal shader. A larger lake, smaller lake, differently sized streams, higher terrain and a broad glacial-style valley are procedural and inspired by British landscapes, not imported maps. Spring snow fades to zero at the start of day 10. See [LANDSCAPE_NOTES.md](LANDSCAPE_NOTES.md) for sources, limitations, and the **old-save incompatibility**. Unity rendering and performance are untested.

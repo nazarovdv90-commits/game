@@ -8,11 +8,11 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-S";
+    const string MapVersion = "MAP-2026-12-18-T";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
-    const float TerrainHeight = 260f;
+    const float TerrainHeight = 600f;
     const float DaySeconds = 90f;
     static readonly int[] ZoneSizes = { 16, 32, 64 };
     enum ResourceKind { Berries, Wood, Stone, Water }
@@ -30,8 +30,6 @@ public sealed class CampPrototype : MonoBehaviour
         public Vector3[] Vertices, BaseVertices;
         public RiverFlow Flow;
         public Renderer Renderer;
-        public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
-        public float TextureOffset;
     }
     sealed class Building
     {
@@ -141,9 +139,13 @@ public sealed class CampPrototype : MonoBehaviour
         grassMat = Mat(new Color(.35f,.43f,.29f)); rockMat = Mat(new Color(.47f,.47f,.43f));
         woodMat = Mat(new Color(.31f,.24f,.17f)); berryMat = Mat(new Color(.48f,.20f,.16f));
         waterMat = Mat(new Color(.26f,.43f,.46f)); humanMat = Mat(new Color(.57f,.44f,.31f));
-        var waterTexture=LoadNatureTexture("stream_water");
-        if(waterTexture!=null){waterTexture.wrapMode=TextureWrapMode.Repeat;waterMat.mainTexture=waterTexture;waterMat.color=Color.white;}
-        if(waterMat.HasProperty("_Glossiness"))waterMat.SetFloat("_Glossiness",.55f);
+        // One subdued water material for all lakes and channels, not the tiled colour atlas.
+        var waterShader=Shader.Find("FarHorizon/Water");
+        if(waterShader!=null){
+            Destroy(waterMat);waterMat=new Material(waterShader);
+            var ripples=Resources.Load<Texture2D>("RealWater/ripples");
+            if(ripples!=null){ripples.wrapMode=TextureWrapMode.Repeat;waterMat.SetTexture("_Ripple",ripples);}
+        }else{waterMat.color=new Color(.12f,.26f,.27f);if(waterMat.HasProperty("_Glossiness"))waterMat.SetFloat("_Glossiness",.82f);}
         skinMat = Mat(new Color(.82f,.75f,.65f)); hairMat=Mat(new Color(.14f,.10f,.075f));
         elderHairMat=Mat(new Color(.52f,.51f,.47f));eyeMat=Mat(new Color(.06f,.04f,.03f));
         var skin=Resources.Load<Texture2D>("skin");var hide=Resources.Load<Texture2D>("hide");
@@ -214,14 +216,14 @@ public sealed class CampPrototype : MonoBehaviour
     float StreamCenter(int stream, float z)
     {
         float phase=(seed%100000)*.001f;
-        float main=MapSize*.34f + Mathf.Sin(z*.0019f+phase)*120f + Mathf.Sin(z*.0053f+phase*.7f)*38f;
+        float main=MapSize*.34f + Mathf.Sin(z*.0032f+phase)*95f + Mathf.Sin(z*.008f+phase*.7f)*38f + Mathf.Sin(z*.014f+phase*.4f)*12f;
         if(stream==0)return main;
         if(stream==1){
             // Tributary bends into the first stream near its downstream end.
             float separation=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.64f,.18f,z/MapSize));
             return main+separation*(235f+Mathf.Sin(z*.004f+phase+2f)*32f);
         }
-        return MapSize*.73f+Mathf.Sin(z*.0027f+phase+4f)*110f+Mathf.Sin(z*.0067f+phase)*32f;
+        return MapSize*.73f+Mathf.Sin(z*.0038f+phase+4f)*85f+Mathf.Sin(z*.009f+phase)*28f;
     }
     Vector2 StreamRange(int stream)
     { return stream==0?new Vector2(.06f,.92f):stream==1?new Vector2(.13f,.66f):new Vector2(.10f,.86f); }
@@ -234,11 +236,11 @@ public sealed class CampPrototype : MonoBehaviour
     float LakeEdge(int lake,float angle)
     {
         float phase=(seed%100000)*.001f+lake*2f;
-        return (lake==0?48f:42f)*(1f+.18f*Mathf.Sin(angle*3f+phase)+.10f*Mathf.Sin(angle*5f-phase));
+        return (lake==0?55f:270f)*(1f+.10f*Mathf.Sin(angle*3f+phase)+.055f*Mathf.Sin(angle*5f-phase)+.025f*Mathf.Sin(angle*9f+phase));
     }
     float LakeMask(int lake,float x,float z)
     {
-        Vector2 c=LakeCenter(lake);float dx=x-c.x,dz=(z-c.y)*1.22f;
+        Vector2 c=LakeCenter(lake);float dx=x-c.x,dz=(z-c.y)*(lake==0?1.22f:1.55f);
         float radius=LakeEdge(lake,Mathf.Atan2(dz,dx));return SoftMask(radius*.83f,radius+18f,Mathf.Sqrt(dx*dx+dz*dz));
     }
     float StreamEndFactor(int stream,float z)
@@ -250,7 +252,8 @@ public sealed class CampPrototype : MonoBehaviour
     float StreamWidth(int stream,float z)
     {
         float phase=(seed%100000)*.001f+stream*3f;
-        return (8f+2.5f*Mathf.Sin(z*.006f+phase)+1.5f*Mathf.Sin(z*.013f+phase))*StreamEndFactor(stream,z);
+        float baseWidth=stream==1?3.8f:stream==2?5.5f:8f;
+        return baseWidth*(1f+.22f*Mathf.Sin(z*.006f+phase)+.10f*Mathf.Sin(z*.013f+phase))*StreamEndFactor(stream,z);
     }
     float StreamMask(int stream,float x,float z)
     {
@@ -273,7 +276,7 @@ public sealed class CampPrototype : MonoBehaviour
         // The side stream meets the main stream at the same elevation.
         if(stream==1)height=Mathf.Lerp(height,StreamSurface(0,z),SoftMask(0f,150f,Mathf.Abs(z-MapSize*.64f)));
         for(int i=0;i<2;i++)if(LakeStream(i)==stream){
-            float delta=Mathf.Abs(z-LakeCenter(i).y);height=Mathf.Lerp(height,lakeLevels[i],SoftMask(35f,110f,delta));
+            float delta=Mathf.Abs(z-LakeCenter(i).y);height=Mathf.Lerp(height,lakeLevels[i],SoftMask(i==0?55f:210f,i==0?130f:310f,delta));
         }
         return height;
     }
@@ -322,9 +325,9 @@ public sealed class CampPrototype : MonoBehaviour
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
             float u=(float)x/(res-1),v=(float)z/(res-1);Vector3 biome=BiomeWeights(u*MapSize,v*MapSize);
             float slope=data.GetSteepness(u,v),height=data.GetInterpolatedHeight(u,v);
-            float alpine=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(75f,125f,height));
+            float alpine=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(175f,290f,height));
             float rock=Mathf.Max(Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(22f,45f,slope)),alpine*.75f);
-            float summit=PermanentSnow(height,slope,u*MapSize,v*MapSize);
+            float summit=0f; // Snow is seasonal everywhere and disappears by spring day ten.
             float bare=1f-summit;
             maps[z,x,0]=biome.x*(1f-rock)*bare;maps[z,x,1]=biome.y*(1f-rock)*bare;
             maps[z,x,2]=biome.z*(1f-rock)*bare;maps[z,x,3]=rock*(1f-alpine)*bare;
@@ -342,13 +345,6 @@ public sealed class CampPrototype : MonoBehaviour
         float crags=Noise(x,z,.0035f,phase+53f);
         float ridged=1f-Mathf.Abs(Noise(x,z,.006f,phase+97f)*2f-1f);
         return envelope*Mathf.Clamp01(.56f+.26f*crags+.22f*ridged);
-    }
-    float PermanentSnow(float height,float slope,float x,float z)
-    {
-        float variation=(Noise(x,z,.004f,(seed%100000)*.001f+141f)-.5f)*15f;
-        float altitude=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(105f+variation,145f+variation,height));
-        float slopeRetention=1f-.38f*Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(35f,65f,slope));
-        return Mathf.Clamp01(altitude*slopeRetention);
     }
     float BaseHeightAt(float x, float z)
     {
@@ -373,7 +369,13 @@ public sealed class CampPrototype : MonoBehaviour
         // Two separated upland massifs keep room for the existing rivers and camp.
         float east=MountainMass(x,z,MapSize*.84f,MapSize*.80f,-.65f,430f,180f,off);
         float west=MountainMass(x,z,MapSize*.13f,MapSize*.80f,.75f,340f,160f,off+17f);
-        h+=Mathf.Max(east,west)*.48f;
+        h+=Mathf.Max(east,west)*.62f;
+        // Broad glacial trough with a relatively flat floor, inspired by Lakeland valleys.
+        float valleyX=MapSize*.62f+Mathf.Sin(z*.0018f+off)*45f;
+        float valleyDistance=Mathf.Abs(x-valleyX);
+        float trough=1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(100f,255f,valleyDistance));
+        float valleyExtent=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.48f,.68f,v));
+        h=Mathf.Lerp(h,Mathf.Min(h,.16f+detail*.015f),trough*valleyExtent*.75f);
         return Mathf.Clamp01(h);
     }
     float HeightAt(float x,float z)
@@ -399,7 +401,7 @@ public sealed class CampPrototype : MonoBehaviour
                 float tangent=StreamCenter(stream,Mathf.Min(MapSize,z+2f))-StreamCenter(stream,Mathf.Max(0f,z-2f));
                 Vector2 side=new Vector2(4f,-tangent).normalized;float width=StreamWidth(stream,z);float y=StreamSurface(stream,z)+.06f;
                 vertices[i*2]=new Vector3(x-side.x*width,y,z-side.y*width);vertices[i*2+1]=new Vector3(x+side.x*width,y,z+side.y*width);
-                uv[i*2]=new Vector2(0,i*.12f);uv[i*2+1]=new Vector2(1,i*.12f);
+                uv[i*2]=new Vector2(0,i*.12f);uv[i*2+1]=new Vector2(width/6f,i*.12f);
                 if(i<samples){int a=i*2,k=i*6;triangles[k]=a;triangles[k+1]=a+2;triangles[k+2]=a+1;triangles[k+3]=a+1;triangles[k+4]=a+2;triangles[k+5]=a+3;}
             }
             // Finite-volume water cells follow the generated riverbed.
@@ -414,11 +416,11 @@ public sealed class CampPrototype : MonoBehaviour
         const int sides=96;
         for(int lake=0;lake<2;lake++){
             var vertices=new Vector3[sides+2];var uv=new Vector2[vertices.Length];var triangles=new int[sides*3];Vector2 c=LakeCenter(lake);
-            vertices[0]=new Vector3(c.x,lakeLevels[lake]+.09f,c.y);uv[0]=new Vector2(.5f,.5f);
+            vertices[0]=new Vector3(c.x,lakeLevels[lake]+.09f,c.y);uv[0]=new Vector2(c.x/14f,c.y/14f);
             for(int i=0;i<=sides;i++){
                 float a=i*Mathf.PI*2f/sides,r=LakeEdge(lake,a)*.84f;
-                vertices[i+1]=new Vector3(c.x+Mathf.Cos(a)*r,lakeLevels[lake]+.09f,c.y+Mathf.Sin(a)*r/1.22f);
-                uv[i+1]=new Vector2(.5f+Mathf.Cos(a)*.5f,.5f+Mathf.Sin(a)*.5f);
+                vertices[i+1]=new Vector3(c.x+Mathf.Cos(a)*r,lakeLevels[lake]+.09f,c.y+Mathf.Sin(a)*r/(lake==0?1.22f:1.55f));
+                uv[i+1]=new Vector2(vertices[i+1].x/14f,vertices[i+1].z/14f);
                 if(i<sides){int k=i*3;triangles[k]=0;triangles[k+1]=i+2;triangles[k+2]=i+1;}
             }
             CreateWaterMesh("Lake "+(lake+1),vertices,uv,triangles);
@@ -426,7 +428,7 @@ public sealed class CampPrototype : MonoBehaviour
     }
     RiverView CreateWaterMesh(string objectName,Vector3[] vertices,Vector2[] uv,int[] triangles)
     {
-        var mesh=new Mesh();mesh.name=objectName;mesh.vertices=vertices;mesh.uv=uv;mesh.triangles=triangles;mesh.RecalculateNormals();mesh.RecalculateBounds();
+        var mesh=new Mesh();mesh.name=objectName;mesh.vertices=vertices;mesh.uv=uv;mesh.triangles=triangles;mesh.RecalculateNormals();mesh.RecalculateTangents();mesh.RecalculateBounds();
         var water=new GameObject(objectName);water.AddComponent<MeshFilter>().sharedMesh=mesh;var renderer=water.AddComponent<MeshRenderer>();renderer.sharedMaterial=waterMat;objects.Add(water);mesh.MarkDynamic();
         return new RiverView{Mesh=mesh,Vertices=vertices,BaseVertices=(Vector3[])vertices.Clone(),Renderer=renderer};
     }
@@ -459,7 +461,7 @@ public sealed class CampPrototype : MonoBehaviour
         for(int i=0;i<4000;i++)
         {
             float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize; Vector3 p=Ground(new Vector3(x,0,z));
-            if(WaterMask(x,z)>.35f || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f || p.y>115f) continue;
+            if(WaterMask(x,z)>.35f || Vector3.Distance(p,camp)<36f || data.GetSteepness(x/MapSize,z/MapSize)>38f || p.y>260f) continue;
             Vector3 biome=BiomeWeights(x,z);float grove=Noise(x,z,.004f,(seed%100000)*.001f+91f);
             double r=random.NextDouble();
             if(r < biome.x*Mathf.Lerp(.30f,.94f,Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.30f,.70f,grove))) + biome.y*.025f + biome.z*.13f && trees<650) { CreateNode(ResourceKind.Wood,p); trees++; }
@@ -666,7 +668,7 @@ public sealed class CampPrototype : MonoBehaviour
         const float step=.1f;riverAccumulator+=Mathf.Min(dt,.4f);riverVisualAccumulator+=dt;
         while(riverAccumulator>=step){foreach(var river in riverViews)river.Flow.Step(step);riverAccumulator-=step;}
         if(riverVisualAccumulator<.2f)return;
-        float visualDt=riverVisualAccumulator;riverVisualAccumulator=0f;
+        riverVisualAccumulator=0f;
         foreach(var river in riverViews){
             for(int i=0;i<river.Flow.Count;i++){
                 int left=i*2,right=left+1;float y=river.Flow.Surface(i)+.06f;
@@ -677,10 +679,7 @@ public sealed class CampPrototype : MonoBehaviour
                 river.Vertices[left].y=y;river.Vertices[right].y=y;
             }
             river.Mesh.vertices=river.Vertices;river.Mesh.RecalculateNormals();river.Mesh.RecalculateBounds();
-            river.TextureOffset=Mathf.Repeat(river.TextureOffset-river.Flow.MeanFlux()*.003f*visualDt,1f);
-            river.Renderer.GetPropertyBlock(river.Properties);
-            river.Properties.SetVector("_MainTex_ST",new Vector4(1f,1f,0f,river.TextureOffset));
-            river.Renderer.SetPropertyBlock(river.Properties);
+
         }
     }
     Rect MinimapRect()
@@ -1144,7 +1143,7 @@ public sealed class CampPrototype : MonoBehaviour
             float height=data.GetInterpolatedHeight(u,v);
             color=Color.Lerp(color,new Color(.48f,.48f,.44f),Mathf.Max(Mathf.InverseLerp(24f,48f,slope),Mathf.InverseLerp(75f,135f,height)*.8f));
             float shade=Mathf.Lerp(.8f,1.15f,height/TerrainHeight);
-            color*=shade;color=Color.Lerp(color,new Color(.90f,.93f,.94f),PermanentSnow(height,slope,wx,wz));color.a=1f;
+            color*=shade;color.a=1f;
             if(WaterMask(wx,wz)>.47f)color=new Color(.25f,.48f,.57f);
             colors[z*resolution+x]=color;
         }
@@ -1213,11 +1212,11 @@ public sealed class CampPrototype : MonoBehaviour
         var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
         float t=calendar.SeasonProgress;t=t*t*(3f-2f*t);
         int season=calendar.SeasonIndex;
-        float[] snow={.65f,0f,0f,1f,.65f};
+        float[] snow={1f,0f,0f,1f,1f};
         float[] leaves={.05f,1f,1f,.02f,.05f};
         float[] litter={.8f,0f,0f,1f,.8f};
         float[] temperature={-4f,19f,11f,-12f,-4f};
-        snowAmount=Mathf.Lerp(snow[season],snow[season+1],t);
+        snowAmount=season==0 ? SeasonCalendar.SpringSnow(calendar.DayInSeason,dayTime/DaySeconds) : Mathf.Lerp(snow[season],snow[season+1],t);
         float leafAmount=Mathf.Lerp(leaves[season],leaves[season+1],t);
         float leafLitter=Mathf.Lerp(litter[season],litter[season+1],t);
         currentTemperature=Mathf.Lerp(temperature[season],temperature[season+1],t);
@@ -1249,8 +1248,8 @@ public sealed class CampPrototype : MonoBehaviour
         var layers=terrain.terrainData.terrainLayers;
         Color groundTint=season==1?new Color(1f,.98f,.90f):Color.white;
         for(int i=0;i<3;i++)if(layers[i]!=null)layers[i].diffuseRemapMax=new Vector4(groundTint.r,groundTint.g,groundTint.b,1f);
-        int snowStep=Mathf.RoundToInt(snowAmount*20f);
-        if(force||snowStep!=lastSnowStep){ApplySnowToGround(snowStep/20f);lastSnowStep=snowStep;}
+        int snowStep=Mathf.RoundToInt(snowAmount*40f);
+        if(force||snowStep!=lastSnowStep){ApplySnowToGround(snowStep/40f);lastSnowStep=snowStep;}
         // Roof components are discovered for both new and restored structures.
         snowRoofs.Clear();snowRoofs.AddRange(FindObjectsOfType<SeasonSnowRoof>());
         foreach(var roof in snowRoofs)if(roof!=null)roof.SetSnow(snowAmount);
@@ -1401,7 +1400,7 @@ public sealed class CampPrototype : MonoBehaviour
     {
         var data=new CampSaveData{seed=seed,day=day,dayTime=dayTime,health=health,zoneIndex=zoneIndex,zoneX=zoneX,zoneZ=zoneZ,hasZone=hasZone,era=era,
             paused=paused,finished=finished,success=success,yaw=yaw,pitch=pitch,distance=distance,cameraTarget=cameraTarget,
-            startedUtcTicks=startedUtcTicks,randomState=random.State,stocks=new[]{stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]},
+            generatorVersion=2,startedUtcTicks=startedUtcTicks,randomState=random.State,stocks=new[]{stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]},
             nodeAmounts=new int[nodes.Count],residents=new SavedResident[workers.Count],buildings=new SavedBuilding[buildings.Count],rivers=new SavedRiver[riverViews.Count]};
         for(int i=0;i<nodes.Count;i++)data.nodeAmounts[i]=nodes[i].Amount;
         for(int i=0;i<buildings.Count;i++){var b=buildings[i];data.buildings[i]=new SavedBuilding{position=b.Position,type=b.Type,level=b.Level,work=b.Work,complete=b.Complete,upgrading=b.Upgrading};}
@@ -1433,6 +1432,7 @@ public sealed class CampPrototype : MonoBehaviour
     static bool ValidIndex(int i,int count){return i>=-1&&i<count;}
     void ValidateSave(CampSaveData s)
     {
+        if(s!=null && s.generatorVersion!=2)throw new InvalidDataException("Сохранение создано старым генератором карты. Начните новую игру; старый файл не изменён.");
         if(s==null||s.version!=1||s.seed<=0||s.day<1||s.zoneIndex<0||s.zoneIndex>=ZoneSizes.Length||s.era<0||s.era>SocietyProgress.MaxEra||s.startedUtcTicks<=0||s.randomState==0||
            s.stocks==null||s.stocks.Length!=4||s.nodeAmounts==null||s.residents==null||s.residents.Length>Demography.PopulationLimit||s.buildings==null||s.rivers==null)
             throw new InvalidDataException("Неподдерживаемый или повреждённый файл сохранения.");

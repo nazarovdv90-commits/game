@@ -21,11 +21,11 @@ assert (root / 'Assets/Resources/RealTree/ForestTree.prefab').is_file()
 assert 'Guid.NewGuid()' in script
 for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'skin', 'hide', 'stream_water', 'snow_ground', 'alpine_rock', 'shelter_thatch', 'shelter_hide', 'house_daub', 'house_brick', 'house_stone', 'house_concrete', 'timber_split', 'hearth_ash', 'building_woven_reeds', 'building_fur', 'building_clay'):
     assert (root / 'Assets/Resources' / (texture + '.png')).is_file()
-    assert f'"{texture}"' in script
+    if texture != 'stream_water': assert f'"{texture}"' in script
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-S' in script
+assert 'MAP-2026-12-18-T' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -66,11 +66,11 @@ for group, pages in (('man', 3), ('woman', 3), ('boy', 2), ('girl', 2)):
     for page in range(pages):
         assert (root / 'Assets/Resources/Portraits' / f'{group}_{page:02}.jpg').is_file()
 assert 'UpdateSeasonVisuals' in script and 'ApplySnowToGround' in script
-assert 'MountainMass(' in script and 'PermanentSnow(' in script
+assert 'MountainMass(' in script and 'valleyDistance' in script
 assert 'seasonalGroundBase[z,x,4]*(1f-snow)+snow' in script
 assert 'new float[res,res,6]' in script
 assert 'LoadNatureTexture("bark")' in script and 'LoadNatureTexture("foliage")' in script
-assert 'LoadNatureTexture("stream_water")' in script and 'TextureAtlases/' in script
+assert 'RealWater/ripples' in script and 'TextureAtlases/' in script
 for name in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'stream_water'):
     assert (root / 'Assets/Resources/TextureAtlases' / (name + '_atlas.png')).is_file()
     for i in range(1, 11):

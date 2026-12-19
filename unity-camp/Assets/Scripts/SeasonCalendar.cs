@@ -16,6 +16,12 @@ public sealed class SeasonCalendar
     public readonly int DayInSeason;
     public readonly float SeasonProgress;
 
+    // Snow reaches zero at the beginning of the tenth spring day.
+    public static float SpringSnow(int dayInSeason, float dayProgress)
+    {
+        float t=Math.Max(0f,Math.Min(1f,(dayInSeason-1+Math.Max(0f,Math.Min(dayProgress,1f)))/9f));
+        return 1f-t*t*(3f-2f*t);
+    }
     public SeasonCalendar(int day, float dayProgress)
     {
         if (day < 1) throw new ArgumentOutOfRangeException(nameof(day));

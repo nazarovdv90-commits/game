@@ -14,6 +14,8 @@ public static class SeasonCalendarCheck
             Check(361, 1, 0, 1); Check(721, 2, 0, 1);
             var noon = new SeasonCalendar(1,.5f);
             if(Math.Abs(noon.SeasonProgress-(.5f/90f))>.00001f) throw new InvalidOperationException("Fractional progress failed.");
+            if(SeasonCalendar.SpringSnow(1,0f)!=1f || SeasonCalendar.SpringSnow(10,0f)!=0f || SeasonCalendar.SpringSnow(20,0f)!=0f || SeasonCalendar.SpringSnow(5,.5f)<=0f)
+                throw new InvalidOperationException("Spring snow transition failed.");
             Debug.Log("Far Horizon: calendar boundary checks passed.");
             EditorUtility.DisplayDialog("Far Horizon", "Проверка календаря пройдена.", "OK");
         }
