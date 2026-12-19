@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-H";
+    const string MapVersion = "MAP-2026-12-18-I";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -116,7 +116,7 @@ public sealed class CampPrototype : MonoBehaviour
         grassMat = Mat(new Color(.35f,.43f,.29f)); rockMat = Mat(new Color(.47f,.47f,.43f));
         woodMat = Mat(new Color(.31f,.24f,.17f)); berryMat = Mat(new Color(.48f,.20f,.16f));
         waterMat = Mat(new Color(.26f,.43f,.46f)); humanMat = Mat(new Color(.57f,.44f,.31f));
-        var waterTexture=Resources.Load<Texture2D>("stream_water");
+        var waterTexture=LoadNatureTexture("stream_water");
         if(waterTexture!=null){waterTexture.wrapMode=TextureWrapMode.Repeat;waterMat.mainTexture=waterTexture;waterMat.color=Color.white;}
         if(waterMat.HasProperty("_Glossiness"))waterMat.SetFloat("_Glossiness",.55f);
         skinMat = Mat(new Color(.82f,.75f,.65f)); hairMat=Mat(new Color(.14f,.10f,.075f));
@@ -124,11 +124,18 @@ public sealed class CampPrototype : MonoBehaviour
         var skin=Resources.Load<Texture2D>("skin");var hide=Resources.Load<Texture2D>("hide");
         if(skin!=null) {skin.wrapMode=TextureWrapMode.Repeat;skinMat.mainTexture=skin;}
         if(hide!=null) {hide.wrapMode=TextureWrapMode.Repeat;humanMat.mainTexture=hide;humanMat.color=Color.white;}
-        var bark = Resources.Load<Texture2D>("bark"); var needles = Resources.Load<Texture2D>("foliage");
+        var bark = LoadNatureTexture("bark"); var needles = LoadNatureTexture("foliage");
         if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; }
         if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; }
         fallenLeavesMat=Mat(new Color(.53f,.36f,.13f));flowersMat=Mat(new Color(.98f,.72f,.78f));
         outlineMat = new Material(Shader.Find("Sprites/Default")); outlineMat.color = new Color(1f,.83f,.39f,1f);
+    }
+    Texture2D LoadNatureTexture(string name)
+    {
+        // Atlases contain ten related variations in a repeating 4x4 layout.
+        // Keep the original as a fallback if an atlas is not imported.
+        var texture=Resources.Load<Texture2D>("TextureAtlases/"+name+"_atlas");
+        return texture!=null?texture:Resources.Load<Texture2D>(name);
     }
     float Noise(float x, float z, float frequency, float offset)
     {
@@ -225,12 +232,13 @@ public sealed class CampPrototype : MonoBehaviour
     }
     TerrainLayer MakeTerrainLayer(string textureName)
     {
-        var layer=new TerrainLayer();var tex=Resources.Load<Texture2D>(textureName);
+        var layer=new TerrainLayer();var atlas=textureName!="snow_ground"?Resources.Load<Texture2D>("TextureAtlases/"+textureName+"_atlas"):null;
+        var tex=atlas!=null?atlas:Resources.Load<Texture2D>(textureName);
         if(tex==null){terrainTexturesReady=false;Debug.LogWarning("Не найдена текстура рельефа: Resources/"+textureName);}
         layer.diffuseTexture=tex!=null?tex:Texture2D.whiteTexture;
         layer.diffuseRemapMin=Vector4.zero;
         layer.diffuseRemapMax=tex!=null?Vector4.one:(textureName=="forest_floor"?new Vector4(.26f,.43f,.20f,1f):new Vector4(.54f,.48f,.34f,1f));
-        layer.metallic=0;layer.smoothness=0;layer.tileSize=new Vector2(14,14);return layer;
+        layer.metallic=0;layer.smoothness=0;layer.tileSize=atlas!=null?new Vector2(56,56):new Vector2(14,14);return layer;
     }
     void ApplyTerrainMaterials(TerrainData data)
     {

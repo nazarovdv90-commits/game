@@ -24,7 +24,7 @@ for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-H' in script
+assert 'MAP-2026-12-18-I' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -32,6 +32,12 @@ assert 'MakeTerrainLayer("steppe_soil")' in script and 'MakeTerrainLayer("savann
 assert 'UpdateRiverSimulation' in script and 'new RiverFlow(' in script
 assert 'DrawSeasonTimeline' in script and 'new SeasonCalendar(' in script
 assert 'UpdateSeasonVisuals' in script and 'ApplySnowToGround' in script
+assert 'LoadNatureTexture("bark")' in script and 'LoadNatureTexture("foliage")' in script
+assert 'LoadNatureTexture("stream_water")' in script and 'TextureAtlases/' in script
+for name in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'stream_water'):
+    assert (root / 'Assets/Resources/TextureAtlases' / (name + '_atlas.png')).is_file()
+    for i in range(1, 11):
+        assert (root / 'Assets/Art/GeneratedTextures' / f'{name}_{i:02}.png').is_file()
 assert 'DrawSnowfall' in script and 'currentTemperature' in script
 assert (root / 'Assets/Scripts/SeasonSnowRoof.cs').is_file()
 assert 'BuildMinimap(data)' in script and 'DrawMinimap()' in script
