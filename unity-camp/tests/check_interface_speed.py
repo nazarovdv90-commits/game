@@ -11,7 +11,7 @@ assert 'speedIndex=speedIndex' in s and 'speedIndex=data.speedIndex' in s and 's
 assert 's.speedIndex<0||s.speedIndex>=GameSpeeds.Length' in s
 assert 'GUI.matrix=Matrix4x4.Scale' in s
 assert 'p.x/UIScale,(Screen.height-p.y)/UIScale' in s
-assert 'MainPanelRect().Contains(guiPoint)' in s and 'MinimapRect().Contains(guiPoint)' in s
+assert 'MainPanelRect().Contains(leftPoint)' in s and 'MinimapRect().Contains(guiPoint)' in s
 assert 'EnsureEraSkin()' in s and 'currentEra<=1' in s and 'currentEra<=3' in s
 assert 'Time.timeScale=' not in s
 for rate in (1, 1.5, 2):

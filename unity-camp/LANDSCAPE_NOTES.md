@@ -9,3 +9,5 @@ Seasonal ground snow blends in 40 steps and reaches zero at the **start of sprin
 
 ## Saves
 The terrain generator changed. Previous saves are rejected before modifying them rather than silently placing saved objects on a different terrain. Starting a new game overwrites the normal save slot (the existing save mechanism creates a backup when replacing a save). Back up the old save first if it is important; it cannot be loaded with this generator.
+
+Version V adds four small tributary channels; their procedural confluences and appearance have not been verified in Unity. The generator version is now 3, so saves from version T or earlier are rejected before loading and must be backed up separately before starting a new game.

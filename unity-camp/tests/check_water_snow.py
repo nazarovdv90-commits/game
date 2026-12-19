@@ -20,5 +20,5 @@ def snow(day, fraction=0):
 values = [snow(1+i/10) for i in range(120)]
 assert snow(1) == 1 and snow(10) == 0 and snow(11) == 0
 assert all(a >= b for a,b in zip(values,values[1:]))
-assert 'generatorVersion=2' in script and 's.generatorVersion!=2' in script
+assert 'generatorVersion=3' in script and 's.generatorVersion!=3' in script
 print('PASS: ripple asset, spring melt reference and save compatibility guard (not a Unity test)')
