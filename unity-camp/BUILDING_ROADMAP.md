@@ -3,7 +3,7 @@
 ## Agreed user decisions
 
 - Setting: Europe, with a provisional British historical trajectory for the current prototype, not an approved precise cultural reconstruction.
-- Minimum 15 elapsed real-world days from the beginning of a playthrough before access to the modern era, including time outside the game. Gameplay achievements are also required; additional duration depends on the player.
+- No minimum real-world duration; the user replaced the earlier 15-day gate with more demanding gameplay requirements.
 - Keep older buildings; the player chooses where to build or upgrade, while inhabitants autonomously choose and carry out work.
 - Full requested endpoint: development from early prehistoric shelters to modern society, with high-quality photorealistic models and materials.
 
@@ -18,12 +18,11 @@ The prototype shelters are illustrative, not a verified reconstruction of Star C
 
 ## Implemented now
 
-Seven labeled prototype stages, two early-camp shelter types, simplified placeholder buildings for later stages, player-directed upgrades, material consumption, placement validation, autonomous adult builders, seasonal roof snow, and a versioned local save slot with world state and start timestamp (not yet editor-tested). Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Structures currently have no housing, storage or production effect; later-stage building variants share geometry.
+Seven labeled prototype stages, two early-camp shelter types, storage, workshop and hearth, simplified placeholder buildings for later stages, player-directed upgrades, stage requirements, material consumption, autonomous adult builders, seasonal roof snow, and local save state (not yet editor-tested). Generated materials and procedural geometry are stylized, **not photorealistic**. Building costs, work durations and placement margins are provisional game values. Storage, workshop and hearth provide small provisional gathering/building bonuses; housing and production chains are not implemented. Later-stage base building variants share geometry.
 
 ## Not implemented / open decisions
 
 - Integration-test save/load of the world and implement migrations when the generator or schema changes. The current local save has not been tested in Unity.
-- Trusted elapsed-time tracking: local clocks can be manipulated; a guaranteed minimum needs a trusted time source, including explicit offline/error handling. The current modern-era unlock checks the local device clock and cannot guarantee the minimum if that clock is changed.
 - Detailed source-backed reconstruction of a consistent British regional trajectory through the modern day; current stage dates and shapes are broad illustrations.
 - Full research and production chains and meaningful social-development simulation; current transitions use provisional counts and resource costs, not approved historical rules.
 - Photorealistic 3D assets, an appropriate pipeline, high-quality lighting, tests, and performance validation in the target Unity editor.

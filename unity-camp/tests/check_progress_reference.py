@@ -1,13 +1,18 @@
-"""Independent reference checks for provisional era advancement rules."""
-DAY = 24 * 60 * 60
+"""Independent reference checks of provisional stage requirements."""
+def requirements(era):
+    return (30 + era*6, 24 + era*4, 25 + era*5, 25 + era*5)
 
-def can_advance(era, buildings, wood, stone, elapsed):
-    return 0 <= era < 6 and buildings >= 2 and wood >= 12 and stone >= 10 and (era != 5 or elapsed >= 15 * DAY)
+def can_advance(era, homes, stores, workshops, wood, stone, food, water):
+    if not 0 <= era < 6 or homes < 2 or stores < 1 or workshops < 1:
+        return False
+    return all(a >= b for a, b in zip((wood, stone, food, water), requirements(era)))
 
-assert not can_advance(0, 1, 12, 10, 0)
-assert not can_advance(0, 2, 11, 10, 0)
-assert can_advance(0, 2, 12, 10, 0)
-assert not can_advance(5, 2, 12, 10, 15 * DAY - 1)
-assert can_advance(5, 2, 12, 10, 15 * DAY)
-assert not can_advance(6, 3, 50, 50, 30 * DAY)
-print('PASS: reference era gates and 15-day boundary (not C# or trusted time)')
+assert not can_advance(0,1,1,1,30,24,25,25)
+assert not can_advance(0,2,0,1,30,24,25,25)
+assert not can_advance(0,2,1,0,30,24,25,25)
+assert not can_advance(0,2,1,1,29,24,25,25)
+assert can_advance(0,2,1,1,30,24,25,25)
+assert can_advance(5,2,1,1,60,44,50,50)
+assert not can_advance(6,99,99,99,999,999,999,999)
+assert all(x < y for x, y in zip(requirements(0), requirements(5)))
+print('PASS: building and resource thresholds, including modern stage without time gate (reference only)')

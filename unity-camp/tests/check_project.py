@@ -18,13 +18,13 @@ assert 'MakeBodyMesh' in script and 'MakeGarmentMesh' in script
 assert 'AnimateWorker' in script and 'i<10' in script
 assert (root / 'Assets/Resources/RealTree/ForestTree.prefab').is_file()
 assert 'Guid.NewGuid()' in script
-for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'skin', 'hide', 'stream_water', 'snow_ground', 'alpine_rock', 'shelter_thatch', 'shelter_hide', 'house_daub', 'house_brick', 'house_stone', 'house_concrete'):
+for texture in ('forest_floor', 'steppe_soil', 'savanna_soil', 'cliff', 'bark', 'foliage', 'skin', 'hide', 'stream_water', 'snow_ground', 'alpine_rock', 'shelter_thatch', 'shelter_hide', 'house_daub', 'house_brick', 'house_stone', 'house_concrete', 'timber_split', 'hearth_ash'):
     assert (root / 'Assets/Resources' / (texture + '.png')).is_file()
     assert f'"{texture}"' in script
 assert 'WaterMask' in script and 'BiomeWeights' in script and 'StreamCenter' in script
 assert 'PrepareWaterProfiles' in script and 'CreateWaterSurfaces' in script
 assert 'Water level (prototype)' not in script
-assert 'MAP-2026-12-18-O' in script
+assert 'MAP-2026-12-18-P' in script
 assert 'stream<3' in script and 'i<2' in script
 assert 'MapVersion' in script and 'terrainTexturesReady' in script
 assert 'MakeTerrainLayer("forest_floor")' in script
@@ -41,6 +41,10 @@ assert (root / 'Assets/Scripts/WorldRandom.cs').is_file()
 assert (root / 'Assets/Editor/CampSaveCheck.cs').is_file()
 assert 'PlaceConstruction(' in script and 'UpdateBuilder(' in script and 'DrawConstruction()' in script
 assert 'StartUpgrade(' in script and 'AdvanceEra()' in script and 'MakeEraBuilding(' in script
+assert 'MakeUtilityBuilding(' in script and 'HasCompletedBuilding(' in script
+assert 'CountBuildings(2,era)' in script and 'CountBuildings(3,era)' in script
+progress = (root / 'Assets/Scripts/SocietyProgress.cs').read_text(encoding='utf-8')
+assert 'ModernDays' not in progress and 'startedTicks' not in progress
 assert 'upgrading=b.Upgrading' in script and 'Level=saved.level' in script
 assert (root / 'Assets/Scripts/SocietyProgress.cs').is_file()
 assert (root / 'Assets/Editor/SocietyProgressCheck.cs').is_file()
