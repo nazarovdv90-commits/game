@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-L";
+    const string MapVersion = "MAP-2026-12-18-M";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -32,6 +32,14 @@ public sealed class CampPrototype : MonoBehaviour
         public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
         public float TextureOffset;
     }
+    sealed class Building
+    {
+        public Vector3 Position;
+        public int Type;
+        public float Work;
+        public GameObject Site, Structure;
+        public bool Complete;
+    }
     sealed class Worker
     {
         public Transform Visual;
@@ -46,9 +54,14 @@ public sealed class CampPrototype : MonoBehaviour
         public int PortraitIndex, DisplayNumber;
         public Demography.Person Person;
         public GameObject PregnancyMarker;
+        public Building BuildTarget;
     }
     readonly List<ResourceNode> nodes = new List<ResourceNode>();
     readonly List<Worker> workers = new List<Worker>();
+    readonly List<Building> buildings = new List<Building>();
+    readonly List<Mesh> buildingMeshes = new List<Mesh>();
+    int buildingMode=-1;bool constructionExpanded;
+    Material shelterThatchMat,shelterHideMat;
     readonly List<RiverView> riverViews = new List<RiverView>();
     float riverAccumulator, riverVisualAccumulator;
     readonly List<GameObject> objects = new List<GameObject>();
@@ -136,6 +149,10 @@ public sealed class CampPrototype : MonoBehaviour
         var bark = LoadNatureTexture("bark"); var needles = LoadNatureTexture("foliage");
         if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; }
         if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; }
+        shelterThatchMat=Mat(Color.white);shelterHideMat=Mat(Color.white);
+        var thatch=Resources.Load<Texture2D>("shelter_thatch");var shelterHide=Resources.Load<Texture2D>("shelter_hide");
+        if(thatch!=null){thatch.wrapMode=TextureWrapMode.Repeat;shelterThatchMat.mainTexture=thatch;}
+        if(shelterHide!=null){shelterHide.wrapMode=TextureWrapMode.Repeat;shelterHideMat.mainTexture=shelterHide;}
         fallenLeavesMat=Mat(new Color(.53f,.36f,.13f));flowersMat=Mat(new Color(.98f,.72f,.78f));
         outlineMat = new Material(Shader.Find("Sprites/Default")); outlineMat.color = new Color(1f,.83f,.39f,1f);
     }
@@ -375,6 +392,7 @@ public sealed class CampPrototype : MonoBehaviour
         foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
         seasonalLeafMaterials.Clear();seasonalLeafBaseColors.Clear();seasonalBarkBaseColors.Clear();seasonalFallbackCrowns.Clear();fallbackCrownScales.Clear();leafCarpets.Clear();leafCarpetScales.Clear();snowRoofs.Clear();
         seasonalTimer=0f;snowClock=0f;lastSnowStep=-1;
+        foreach(var mesh in buildingMeshes)if(mesh!=null)Destroy(mesh);buildingMeshes.Clear();buildings.Clear();buildingMode=-1;constructionExpanded=false;
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
         day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
@@ -568,11 +586,16 @@ public sealed class CampPrototype : MonoBehaviour
     {
         if(inMenu || terrain==null) { draggingMap=false; return; }
         CameraControls();
-        if(!paused && !finished && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) && Input.GetMouseButtonDown(1) && !PointerOverUI())
+        if(!paused&&!finished&&buildingMode>=0&&Input.GetMouseButtonDown(0)&&!PointerOverUI()){
+            RaycastHit buildHit;
+            if(Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition),out buildHit,5000f)&&buildHit.collider.GetComponent<TerrainCollider>()!=null)
+                PlaceConstruction(buildHit.point);
+        }
+        if(!paused && !finished && buildingMode<0 && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) && Input.GetMouseButtonDown(1) && !PointerOverUI())
         {
             RaycastHit hit; if(Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition),out hit,5000f) && hit.collider.GetComponent<TerrainCollider>()!=null) SetZone(hit.point);
         }
-        if(Input.GetKeyDown(KeyCode.Escape)) paused=!paused;
+        if(Input.GetKeyDown(KeyCode.Escape)){if(buildingMode>=0){buildingMode=-1;message="Строительство отменено.";}else paused=!paused;}
         if(paused||finished) return;
         float dt=Time.deltaTime; dayTime+=dt;
         UpdateRiverSimulation(dt);
@@ -617,7 +640,8 @@ public sealed class CampPrototype : MonoBehaviour
         Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x,Screen.height-p.y);
         return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
             ||PopulationTabRect().Contains(guiPoint)||(populationExpanded&&PopulationPanelRect().Contains(guiPoint))
-            ||(selectedResident!=null&&ResidentPanelRect().Contains(guiPoint));
+            ||(selectedResident!=null&&ResidentPanelRect().Contains(guiPoint))||ConstructionTabRect().Contains(guiPoint)
+            ||(constructionExpanded&&ConstructionPanelRect().Contains(guiPoint));
     }
     bool CursorPointOnDragPlane(float height,out Vector3 point)
     {
@@ -636,7 +660,7 @@ public sealed class CampPrototype : MonoBehaviour
         ClampCameraTarget();ApplyCameraTransform();
         // A drag begun on the UI cannot move the map. The initial world point
         // stays under the pointer until release, independent of zoom and yaw.
-        if(Input.GetMouseButtonDown(0) && !PointerOverUI()){
+        if(buildingMode<0 && Input.GetMouseButtonDown(0) && !PointerOverUI()){
             dragPlaneHeight=cameraTarget.y;
             draggingMap=CursorPointOnDragPlane(dragPlaneHeight,out dragAnchor);
         }
@@ -675,8 +699,17 @@ public sealed class CampPrototype : MonoBehaviour
     bool InZone(ResourceNode n){return hasZone && n.Position.x>=zoneX*CellSize && n.Position.x<(zoneX+ZoneSizes[zoneIndex])*CellSize && n.Position.z>=zoneZ*CellSize && n.Position.z<(zoneZ+ZoneSizes[zoneIndex])*CellSize;}
     void UpdateWorker(Worker w,float dt)
     {
+        if(w.BuildTarget!=null){
+            if(w.BuildTarget.Complete)w.BuildTarget=null;
+            else{UpdateBuilder(w,dt);return;}
+        }
         if(w.Target==null)
         {
+            if(!w.Child){
+                Building bestSite=null;float nearest=float.MaxValue;
+                foreach(var site in buildings)if(!site.Complete){float d=(site.Position-w.Visual.position).sqrMagnitude;if(d<nearest){nearest=d;bestSite=site;}}
+                if(bestSite!=null){w.BuildTarget=bestSite;UpdateBuilder(w,dt);return;}
+            }
             ResourceNode best=null;float bestDist=float.MaxValue;
             foreach(var node in nodes) if(InZone(node)&&!node.Reserved&&node.Amount>0&&(!w.Child||node.Kind==ResourceKind.Berries)){float d=(node.Position-w.Visual.position).sqrMagnitude;if(d<bestDist){best=node;bestDist=d;}}
             if(best==null){AnimateWorker(w,false,dt);return;}w.Target=best;best.Reserved=true;w.Work=0;w.Returning=false;
@@ -697,6 +730,72 @@ public sealed class CampPrototype : MonoBehaviour
         UpdateDemography();
         if(health<=0){finished=true;success=false;message="Община не справилась. Создайте новый мир и попробуйте снова.";}
         else if(!success&&day>=5&&stocks[ResourceKind.Berries]>=30&&stocks[ResourceKind.Water]>=20){success=true;message="Община пережила первые дни! Можно продолжать игру.";}
+    }
+    void PlaceConstruction(Vector3 position)
+    {
+        float nearest=Vector2.Distance(new Vector2(position.x,position.z),new Vector2(camp.x,camp.z));
+        foreach(var site in buildings)nearest=Mathf.Min(nearest,Vector2.Distance(new Vector2(position.x,position.z),new Vector2(site.Position.x,site.Position.z)));
+        foreach(var node in nodes)if(node.Visual!=null&&node.Visual.activeInHierarchy)
+            nearest=Mathf.Min(nearest,Vector2.Distance(new Vector2(position.x,position.z),new Vector2(node.Position.x,node.Position.z)));
+        float slope=terrain.terrainData.GetSteepness(position.x/MapSize,position.z/MapSize);
+        if(!ConstructionRules.SiteAllowed(position.x,position.z,MapSize,slope,WaterMask(position.x,position.z),nearest)){
+            message="Место занято, слишком крутое или рядом с водой. Выберите другое.";return;
+        }
+        if(!ConstructionRules.CanAfford(stocks[ResourceKind.Wood],stocks[ResourceKind.Stone])){
+            message="Недостаточно дерева или камня.";buildingMode=-1;return;
+        }
+        stocks[ResourceKind.Wood]-=ConstructionRules.WoodCost;stocks[ResourceKind.Stone]-=ConstructionRules.StoneCost;
+        var marker=Primitive(PrimitiveType.Cylinder,position+Vector3.up*.12f,new Vector3(9f,.10f,9f),outlineMat,"Construction site");
+        buildings.Add(new Building{Position=Ground(position),Type=buildingMode,Site=marker});
+        buildingMode=-1;message="Площадка создана. Свободные взрослые жители сами займутся стройкой.";
+    }
+    void UpdateBuilder(Worker w,float dt)
+    {
+        Building site=w.BuildTarget;Vector3 p=w.Visual.position;
+        Vector2 target=new Vector2(site.Position.x,site.Position.z);
+        Vector2 planar=Vector2.MoveTowards(new Vector2(p.x,p.z),target,12f*dt);
+        Vector3 next=Ground(new Vector3(planar.x,0,planar.y));next.y+=w.HeightOffset;w.Visual.position=next;
+        Vector3 facing=new Vector3(target.x-p.x,0,target.y-p.z);if(facing.sqrMagnitude>.1f)w.Visual.rotation=Quaternion.LookRotation(facing);
+        bool moving=Vector2.Distance(planar,target)>5f;AnimateWorker(w,moving,dt);if(moving)return;
+        site.Work+=dt;
+        if(site.Work>=ConstructionRules.RequiredWork&&!site.Complete){
+            site.Complete=true;if(site.Site!=null)site.Site.SetActive(false);
+            site.Structure=MakeShelter(site.Position,site.Type);
+            message=site.Type==0?"Шалаш построен.":"Навес построен.";
+        }
+        if(site.Complete)w.BuildTarget=null;
+    }
+    GameObject MakeShelter(Vector3 position,int type)
+    {
+        // A reconstruction-inspired stylized brush or hide structure, not an
+        // exact archaeological reconstruction or a photorealistic asset.
+        var root=new GameObject(type==0?"Brush shelter":"Hide shelter");root.transform.position=position;objects.Add(root);
+        const int sides=20,rings=8;float radius=type==0?5f:4.2f,height=type==0?5.5f:4.3f;
+        var vertices=new Vector3[(sides+1)*(rings+1)];var uv=new Vector2[vertices.Length];var triangles=new List<int>();
+        for(int y=0;y<=rings;y++)for(int x=0;x<=sides;x++){
+            float t=(float)y/rings,a=(float)x/sides*Mathf.PI*2f,r=radius*Mathf.Sqrt(1f-t*t);
+            vertices[y*(sides+1)+x]=new Vector3(Mathf.Cos(a)*r,height*t,Mathf.Sin(a)*r);
+            uv[y*(sides+1)+x]=new Vector2((float)x/sides*3,t*2);
+        }
+        for(int y=0;y<rings;y++)for(int x=0;x<sides;x++){
+            // Opening at the front; absence of geometry permits a real doorway.
+            if(y<4&&(x==14||x==15))continue;
+            int a=y*(sides+1)+x,b=a+sides+1;
+            triangles.Add(a);triangles.Add(b);triangles.Add(a+1);
+            triangles.Add(a+1);triangles.Add(b);triangles.Add(b+1);
+        }
+        var mesh=new Mesh();mesh.name="Shelter roof";mesh.vertices=vertices;mesh.uv=uv;mesh.SetTriangles(triangles,0);mesh.RecalculateNormals();mesh.RecalculateBounds();buildingMeshes.Add(mesh);
+        var roof=new GameObject("Shelter covering");roof.transform.SetParent(root.transform,false);
+        roof.AddComponent<MeshFilter>().sharedMesh=mesh;roof.AddComponent<MeshRenderer>().sharedMaterial=type==0?shelterThatchMat:shelterHideMat;
+        var snow=roof.AddComponent<SeasonSnowRoof>();snow.SetSnow(snowAmount);
+        for(int i=0;i<8;i++){
+            float a=i*Mathf.PI*2f/8f;
+            Vector3 lower=position+new Vector3(Mathf.Cos(a)*radius*.95f,.12f,Mathf.Sin(a)*radius*.95f);
+            Vector3 upper=position+Vector3.up*(height*.95f);Vector3 mid=(lower+upper)*.5f;
+            var pole=Primitive(PrimitiveType.Cylinder,mid,new Vector3(.23f,Vector3.Distance(lower,upper)*.5f,.23f),woodMat,"Shelter pole");
+            pole.transform.rotation=Quaternion.FromToRotation(Vector3.up,upper-lower);pole.transform.SetParent(root.transform,true);
+        }
+        return root;
     }
     void UpdateDemography()
     {
@@ -875,6 +974,8 @@ public sealed class CampPrototype : MonoBehaviour
         if(flowerPatches!=null){var filter=flowerPatches.GetComponent<MeshFilter>();if(filter!=null&&filter.sharedMesh!=null)Destroy(filter.sharedMesh);}
         foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
         if(fallenLeavesMat!=null)Destroy(fallenLeavesMat);if(flowersMat!=null)Destroy(flowersMat);
+        if(shelterThatchMat!=null)Destroy(shelterThatchMat);if(shelterHideMat!=null)Destroy(shelterHideMat);
+        foreach(var mesh in buildingMeshes)if(mesh!=null)Destroy(mesh);
     }
     void AssignSeasonalLeaves(Renderer renderer)
     {
@@ -984,6 +1085,24 @@ public sealed class CampPrototype : MonoBehaviour
             float size=2f+(i%3);GUI.DrawTexture(new Rect(x,y,size,size),Texture2D.whiteTexture);
         }GUI.color=previous;
     }
+    Rect ConstructionTabRect(){return new Rect(160,396,150,31);}
+    Rect ConstructionPanelRect(){return new Rect(10,432,290,135);}
+    void DrawConstruction()
+    {
+        if(GUI.Button(ConstructionTabRect(),(constructionExpanded?"▼":"▶")+" ПОСТРОЙКИ")){
+            constructionExpanded=!constructionExpanded;if(constructionExpanded)populationExpanded=false;
+        }
+        if(!constructionExpanded)return;
+        Rect panel=ConstructionPanelRect();GUI.Box(panel,GUIContent.none,boxStyle);
+        GUILayout.BeginArea(new Rect(panel.x+8,panel.y+7,panel.width-16,panel.height-14));
+        GUILayout.Label("РАННИЙ ЛАГЕРЬ · "+buildings.Count+" площадок",labelStyle);
+        GUILayout.BeginHorizontal();
+        if(GUILayout.Button("Шалаш")){buildingMode=0;constructionExpanded=false;message="Выберите место ЛКМ. Esc — отмена.";}
+        if(GUILayout.Button("Укрытие")){buildingMode=1;constructionExpanded=false;message="Выберите место ЛКМ. Esc — отмена.";}
+        GUILayout.EndHorizontal();
+        GUILayout.Label("Каждая: 8 дерева, 4 камня. Строят свободные взрослые жители.",labelStyle);
+        GUILayout.EndArea();
+    }
     Rect PopulationTabRect(){return new Rect(10,396,144,31);}
     Rect PopulationPanelRect()
     {
@@ -992,7 +1111,9 @@ public sealed class CampPrototype : MonoBehaviour
     }
     void DrawPopulation()
     {
-        if(GUI.Button(PopulationTabRect(),(populationExpanded?"▼":"▶")+" ЖИТЕЛИ  "+workers.Count))populationExpanded=!populationExpanded;
+        if(GUI.Button(PopulationTabRect(),(populationExpanded?"▼":"▶")+" ЖИТЕЛИ  "+workers.Count)){
+            populationExpanded=!populationExpanded;if(populationExpanded)constructionExpanded=false;
+        }
         if(!populationExpanded)return;
         Rect panel=PopulationPanelRect();GUI.Box(panel,GUIContent.none,boxStyle);
         const float rowHeight=64f;
@@ -1077,6 +1198,7 @@ public sealed class CampPrototype : MonoBehaviour
         GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
         DrawPopulation();
+        DrawConstruction();
         DrawResidentPanel();
     }
 }
