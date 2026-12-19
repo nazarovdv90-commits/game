@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-G";
+    const string MapVersion = "MAP-2026-12-18-H";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -70,6 +70,20 @@ public sealed class CampPrototype : MonoBehaviour
     readonly float[] lakeLevels = new float[2];
     GUIStyle titleStyle, labelStyle, boxStyle;
     Texture2D minimapTexture;
+    readonly Dictionary<Material,Material> seasonalLeafMaterials=new Dictionary<Material,Material>();
+    readonly Dictionary<Material,Color> seasonalLeafBaseColors=new Dictionary<Material,Color>();
+    readonly Dictionary<Material,Color> seasonalBarkBaseColors=new Dictionary<Material,Color>();
+    readonly List<Transform> seasonalFallbackCrowns=new List<Transform>();
+    readonly List<Vector3> fallbackCrownScales=new List<Vector3>();
+    readonly List<GameObject> leafCarpets=new List<GameObject>();
+    readonly List<Vector3> leafCarpetScales=new List<Vector3>();
+    readonly List<SeasonSnowRoof> snowRoofs=new List<SeasonSnowRoof>();
+    float[,,] seasonalGroundBase;
+    Material fallenLeavesMat,flowersMat;
+    GameObject flowerPatches;
+    float seasonalTimer, snowAmount, snowClock, currentTemperature;
+    int lastSnowStep=-1;
+
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -113,6 +127,7 @@ public sealed class CampPrototype : MonoBehaviour
         var bark = Resources.Load<Texture2D>("bark"); var needles = Resources.Load<Texture2D>("foliage");
         if (bark != null) { bark.wrapMode = TextureWrapMode.Repeat; woodMat.mainTexture = bark; woodMat.color = Color.white; }
         if (needles != null) { needles.wrapMode = TextureWrapMode.Repeat; grassMat.mainTexture = needles; grassMat.color = Color.white; }
+        fallenLeavesMat=Mat(new Color(.53f,.36f,.13f));flowersMat=Mat(new Color(.98f,.72f,.78f));
         outlineMat = new Material(Shader.Find("Sprites/Default")); outlineMat.color = new Color(1f,.83f,.39f,1f);
     }
     float Noise(float x, float z, float frequency, float offset)
@@ -220,14 +235,14 @@ public sealed class CampPrototype : MonoBehaviour
     void ApplyTerrainMaterials(TerrainData data)
     {
         terrainTexturesReady=true;
-        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("steppe_soil"),MakeTerrainLayer("savanna_soil"),MakeTerrainLayer("cliff")};
-        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,4];
+        data.terrainLayers=new[]{MakeTerrainLayer("forest_floor"),MakeTerrainLayer("steppe_soil"),MakeTerrainLayer("savanna_soil"),MakeTerrainLayer("cliff"),MakeTerrainLayer("snow_ground")};
+        data.alphamapResolution=256;int res=data.alphamapResolution;var maps=new float[res,res,5];
         for(int z=0;z<res;z++)for(int x=0;x<res;x++){
             float u=(float)x/(res-1),v=(float)z/(res-1);Vector3 biome=BiomeWeights(u*MapSize,v*MapSize);
             float slope=data.GetSteepness(u,v);float rock=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(23f,47f,slope));
             maps[z,x,0]=biome.x*(1f-rock);maps[z,x,1]=biome.y*(1f-rock);maps[z,x,2]=biome.z*(1f-rock);maps[z,x,3]=rock;
         }
-        data.SetAlphamaps(0,0,maps);
+        seasonalGroundBase=maps;data.SetAlphamaps(0,0,maps);
     }
     float BaseHeightAt(float x, float z)
     {
@@ -307,10 +322,14 @@ public sealed class CampPrototype : MonoBehaviour
     }
     void GenerateWorld()
     {
+        if(flowerPatches!=null){var filter=flowerPatches.GetComponent<MeshFilter>();if(filter!=null&&filter.sharedMesh!=null)Destroy(filter.sharedMesh);flowerPatches=null;}
         foreach (var obj in objects) if (obj != null) Destroy(obj); objects.Clear();
         if (terrain != null) { Destroy(terrain.gameObject); Destroy(terrain.terrainData); }
         if (outline != null) Destroy(outline.gameObject);
         foreach(var river in riverViews)if(river.Mesh!=null)Destroy(river.Mesh);riverViews.Clear();riverAccumulator=0f;riverVisualAccumulator=0f;
+        foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
+        seasonalLeafMaterials.Clear();seasonalLeafBaseColors.Clear();seasonalBarkBaseColors.Clear();seasonalFallbackCrowns.Clear();fallbackCrownScales.Clear();leafCarpets.Clear();leafCarpetScales.Clear();snowRoofs.Clear();
+        seasonalTimer=0f;snowClock=0f;lastSnowStep=-1;
         nodes.Clear(); workers.Clear(); random = new System.Random(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
         day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;
@@ -346,8 +365,10 @@ public sealed class CampPrototype : MonoBehaviour
         }
         for(int i=0;i<2;i++){Vector2 lake=LakeCenter(i);CreateNode(ResourceKind.Water,new Vector3(lake.x,lakeLevels[i]+.2f,lake.y));}
         for(int i=0;i<10;i++) { Vector3 p=Ground(camp+new Vector3((i%5-2f)*12,0,(i/5)*12)); workers.Add(CreatePerson(p,i)); }
+        CreateFlowerPatches();
         var campMarker=Primitive(PrimitiveType.Cylinder,camp+Vector3.up*.3f,new Vector3(5,.3f,5),woodMat,"Camp");
         var lineObj=new GameObject("Gathering zone"); outline=lineObj.AddComponent<LineRenderer>(); outline.useWorldSpace=true; outline.positionCount=65; outline.startWidth=2; outline.endWidth=2; outline.sharedMaterial=outlineMat; outline.enabled=false;
+        UpdateSeasonVisuals(true);
         message="Нажмите Alt + ПКМ на карте, чтобы указать зону сбора.";
     }
     Vector3 Ground(Vector3 p){ p.x=Mathf.Clamp(p.x,0,MapSize);p.z=Mathf.Clamp(p.z,0,MapSize);p.y=terrain.SampleHeight(p)+terrain.transform.position.y;return p; }
@@ -450,6 +471,7 @@ public sealed class CampPrototype : MonoBehaviour
                 var tree=Instantiate(detailedTreePrefab,obj.transform);tree.transform.localPosition=Vector3.zero;
                 tree.transform.localRotation=detailedTreePrefab.transform.localRotation;
                 var renderers=tree.GetComponentsInChildren<Renderer>();
+                foreach(var renderer in renderers)AssignSeasonalLeaves(renderer);
                 if(renderers.Length>0){
                     Bounds bounds=renderers[0].bounds;foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
                     float factor=height/Mathf.Max(bounds.size.y,.01f);tree.transform.localScale*=factor;
@@ -460,6 +482,7 @@ public sealed class CampPrototype : MonoBehaviour
                     farTrunk.transform.SetParent(obj.transform,true);
                     var farLeaves=new GameObject("Tree LOD foliage");farLeaves.transform.position=p+Vector3.up*(height*.28f);
                     farLeaves.transform.localScale=new Vector3(height*.30f,height*.72f,height*.30f);farLeaves.transform.SetParent(obj.transform,true);
+                    seasonalFallbackCrowns.Add(farLeaves.transform);fallbackCrownScales.Add(farLeaves.transform.localScale);
                     farLeaves.AddComponent<MeshFilter>().sharedMesh=foliageMesh;var farRenderer=farLeaves.AddComponent<MeshRenderer>();farRenderer.sharedMaterial=grassMat;
                     var lod=obj.AddComponent<LODGroup>();lod.SetLODs(new[]{new LOD(.08f,renderers),new LOD(.012f,new Renderer[]{farTrunk.GetComponent<Renderer>(),farRenderer})});lod.RecalculateBounds();
                     obj.transform.rotation=Quaternion.Euler(0,(float)random.NextDouble()*360f,0);
@@ -472,8 +495,13 @@ public sealed class CampPrototype : MonoBehaviour
                     crown.transform.localScale=new Vector3(5.8f-i*.95f,height*.38f,5.8f-i*.95f);
                     crown.AddComponent<MeshFilter>().sharedMesh=foliageMesh;crown.AddComponent<MeshRenderer>().sharedMaterial=grassMat;
                     crown.transform.SetParent(obj.transform,true);
+                    seasonalFallbackCrowns.Add(crown.transform);fallbackCrownScales.Add(crown.transform.localScale);
                 }
             }
+        }
+        if(kind==ResourceKind.Wood && obj!=null){
+            var carpet=Primitive(PrimitiveType.Cylinder,p+Vector3.up*.12f,new Vector3(height*.34f,.04f,height*.34f),fallenLeavesMat,"Fallen leaves");
+            carpet.transform.SetParent(obj.transform,true);carpet.SetActive(false);leafCarpets.Add(carpet);leafCarpetScales.Add(carpet.transform.localScale);
         }
         else if(kind==ResourceKind.Berries) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,4),berryMat,"Berry bush");
         else if(kind==ResourceKind.Stone) obj=Primitive(PrimitiveType.Sphere,p+Vector3.up*1.5f,new Vector3(4,3,3),rockMat,"Stone");
@@ -491,6 +519,7 @@ public sealed class CampPrototype : MonoBehaviour
         if(paused||finished) return;
         float dt=Time.deltaTime; dayTime+=dt;
         UpdateRiverSimulation(dt);
+        snowClock+=dt;seasonalTimer+=dt;if(seasonalTimer>=1f){seasonalTimer=0f;UpdateSeasonVisuals(false);}
         foreach(var worker in workers) UpdateWorker(worker,dt);
         if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
     }
@@ -524,7 +553,7 @@ public sealed class CampPrototype : MonoBehaviour
     }
     Rect TimelineRect()
     {
-        Rect map=MinimapRect();return new Rect(map.x,map.yMax+6f,map.width,72f);
+        Rect map=MinimapRect();return new Rect(map.x,map.yMax+6f,map.width,90f);
     }
     bool PointerOverUI()
     {
@@ -659,7 +688,118 @@ public sealed class CampPrototype : MonoBehaviour
         GUI.DrawTexture(new Rect(r.x,r.y,2,r.height),Texture2D.whiteTexture);
         GUI.DrawTexture(new Rect(r.xMax-2,r.y,2,r.height),Texture2D.whiteTexture);GUI.color=old;
     }
-    void OnDestroy(){if(minimapTexture!=null)Destroy(minimapTexture);}
+    void OnDestroy(){
+        if(minimapTexture!=null)Destroy(minimapTexture);
+        if(flowerPatches!=null){var filter=flowerPatches.GetComponent<MeshFilter>();if(filter!=null&&filter.sharedMesh!=null)Destroy(filter.sharedMesh);}
+        foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
+        if(fallenLeavesMat!=null)Destroy(fallenLeavesMat);if(flowersMat!=null)Destroy(flowersMat);
+    }
+    void AssignSeasonalLeaves(Renderer renderer)
+    {
+        var materials=renderer.sharedMaterials;
+        for(int i=0;i<materials.Length;i++){
+            var original=materials[i];if(original==null)continue;
+            string name=original.name.ToLowerInvariant();bool isLeaf=name.Contains("branch"),isBark=name.Contains("trunk");if(!isLeaf&&!isBark)continue;
+            Material seasonal;
+            if(!seasonalLeafMaterials.TryGetValue(original,out seasonal)){
+                seasonal=new Material(original);seasonal.name=original.name+" seasonal";
+                seasonalLeafMaterials.Add(original,seasonal);
+                if(isLeaf)seasonalLeafBaseColors.Add(seasonal,seasonal.HasProperty("_Color")?seasonal.color:Color.white);
+                else seasonalBarkBaseColors.Add(seasonal,seasonal.HasProperty("_Color")?seasonal.color:Color.white);
+            }
+            materials[i]=seasonal;
+        }
+        renderer.sharedMaterials=materials;
+    }
+    // Prototype values, continuously interpolated through the year; no gameplay effects.
+    void UpdateSeasonVisuals(bool force)
+    {
+        var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
+        float t=calendar.SeasonProgress;t=t*t*(3f-2f*t);
+        int season=calendar.SeasonIndex;
+        float[] snow={.65f,0f,0f,1f,.65f};
+        float[] leaves={.05f,1f,1f,.02f,.05f};
+        float[] litter={.8f,0f,0f,1f,.8f};
+        float[] temperature={-4f,19f,11f,-12f,-4f};
+        snowAmount=Mathf.Lerp(snow[season],snow[season+1],t);
+        float leafAmount=Mathf.Lerp(leaves[season],leaves[season+1],t);
+        float leafLitter=Mathf.Lerp(litter[season],litter[season+1],t);
+        currentTemperature=Mathf.Lerp(temperature[season],temperature[season+1],t);
+        float autumn=season==2?t:0f;
+        Color foliage=Color.Lerp(Color.white,new Color(1f,.72f,.25f),autumn);
+        if(season==1)foliage=Color.Lerp(Color.white,new Color(1f,.96f,.82f),.35f);
+        foreach(var pair in seasonalLeafBaseColors){
+            if(pair.Key==null || !pair.Key.HasProperty("_Color"))continue;
+            Color c=pair.Value*foliage;
+            // Different imported branch materials shed at different points.
+            int number=0;foreach(char ch in pair.Key.name)if(ch>='0'&&ch<='9')number=(number*10+(ch-'0'))%97;
+            float threshold=.2f+(number%7)*.09f;
+            c.a=pair.Value.a*Mathf.Clamp01(.5f+(leafAmount-threshold)*3f);pair.Key.color=c;
+        }
+        foreach(var pair in seasonalBarkBaseColors)if(pair.Key!=null&&pair.Key.HasProperty("_Color")){
+            Color c=Color.Lerp(pair.Value,new Color(.87f,.91f,.94f,pair.Value.a),snowAmount*.75f);pair.Key.color=c;
+        }
+        grassMat.color=Color.Lerp(Color.white,new Color(.80f,.85f,.87f),snowAmount*.8f);
+        woodMat.color=Color.Lerp(Color.white,new Color(.80f,.85f,.89f),snowAmount*.7f);
+        for(int i=0;i<seasonalFallbackCrowns.Count;i++)if(seasonalFallbackCrowns[i]!=null)
+            seasonalFallbackCrowns[i].localScale=fallbackCrownScales[i]*Mathf.Max(.001f,leafAmount);
+        fallenLeavesMat.color=Color.Lerp(new Color(.53f,.36f,.13f),new Color(.82f,.84f,.82f),snowAmount);
+        for(int i=0;i<leafCarpets.Count;i++)if(leafCarpets[i]!=null){
+            leafCarpets[i].SetActive(leafLitter>.05f&&snowAmount<.6f);
+            Vector3 original=leafCarpetScales[i];float scale=Mathf.Sqrt(leafLitter);
+            leafCarpets[i].transform.localScale=new Vector3(original.x*scale,original.y,original.z*scale);
+        }
+        if(flowerPatches!=null)flowerPatches.SetActive(season==0&&t>.25f&&snowAmount<.25f);
+        var layers=terrain.terrainData.terrainLayers;
+        Color groundTint=season==1?new Color(1f,.98f,.90f):Color.white;
+        for(int i=0;i<3;i++)if(layers[i]!=null)layers[i].diffuseRemapMax=new Vector4(groundTint.r,groundTint.g,groundTint.b,1f);
+        int snowStep=Mathf.RoundToInt(snowAmount*20f);
+        if(force||snowStep!=lastSnowStep){ApplySnowToGround(snowStep/20f);lastSnowStep=snowStep;}
+        // Buildings do not yet exist. A future roof with SeasonSnowRoof is discovered automatically.
+        snowRoofs.Clear();snowRoofs.AddRange(FindObjectsOfType<SeasonSnowRoof>());
+        foreach(var roof in snowRoofs)if(roof!=null)roof.SetSnow(snowAmount);
+    }
+    void ApplySnowToGround(float snow)
+    {
+        if(terrain==null||seasonalGroundBase==null)return;
+        int res=seasonalGroundBase.GetLength(0);var maps=new float[res,res,5];
+        for(int z=0;z<res;z++)for(int x=0;x<res;x++){
+            for(int layer=0;layer<4;layer++)maps[z,x,layer]=seasonalGroundBase[z,x,layer]*(1f-snow);
+            maps[z,x,4]=snow;
+        }
+        terrain.terrainData.SetAlphamaps(0,0,maps);
+    }
+    void CreateFlowerPatches()
+    {
+        // One combined mesh keeps the small decorative spring flowers inexpensive.
+        var vertices=new List<Vector3>();var triangles=new List<int>();
+        for(int i=0;i<220;i++){
+            float x=(float)random.NextDouble()*MapSize,z=(float)random.NextDouble()*MapSize;
+            if(WaterMask(x,z)>.25f)continue;
+            Vector3 p=Ground(new Vector3(x,0,z))+Vector3.up*.22f;
+            for(int petal=0;petal<5;petal++){
+                float angle=petal*Mathf.PI*2f/5f;float r=.65f;
+                Vector3 center=p+new Vector3(Mathf.Cos(angle)*r,0,Mathf.Sin(angle)*r);
+                float radius=.48f;int n=vertices.Count;
+                vertices.Add(center+new Vector3(-radius,0,0));vertices.Add(center+new Vector3(0,0,-radius));
+                vertices.Add(center+new Vector3(radius,0,0));vertices.Add(center+new Vector3(0,0,radius));
+                triangles.Add(n);triangles.Add(n+2);triangles.Add(n+1);triangles.Add(n);triangles.Add(n+3);triangles.Add(n+2);
+            }
+        }
+        var mesh=new Mesh();mesh.name="Spring flowers";mesh.SetVertices(vertices);mesh.SetTriangles(triangles,0);mesh.RecalculateNormals();
+        flowerPatches=new GameObject("Spring flower patches");flowerPatches.AddComponent<MeshFilter>().sharedMesh=mesh;
+        flowerPatches.AddComponent<MeshRenderer>().sharedMaterial=flowersMat;objects.Add(flowerPatches);
+    }
+    void DrawSnowfall()
+    {
+        if(snowAmount<.2f)return;
+        Color previous=GUI.color;GUI.color=new Color(1f,1f,1f,Mathf.Clamp01((snowAmount-.2f)*.8f));
+        int count=45;for(int i=0;i<count;i++){
+            float x=Mathf.Repeat(i*97.13f+Mathf.Sin(snowClock*.37f+i)*15f,Screen.width);
+            float y=Mathf.Repeat(i*149.71f+snowClock*(15f+(i%4)*7f),Screen.height);
+            float size=2f+(i%3);GUI.DrawTexture(new Rect(x,y,size,size),Texture2D.whiteTexture);
+        }GUI.color=previous;
+    }
     void DrawSeasonTimeline()
     {
         var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
@@ -668,7 +808,8 @@ public sealed class CampPrototype : MonoBehaviour
         GUI.BeginGroup(panel);
         var info=new GUIStyle(labelStyle){alignment=TextAnchor.MiddleCenter,fontSize=11,fontStyle=FontStyle.Bold};
         GUI.Label(new Rect(0,3,width,21),"ГОД "+calendar.Year+"  ·  ДЕНЬ "+day+"  ·  "+SeasonCalendar.Names[calendar.SeasonIndex],info);
-        Rect track=new Rect(9,28,width-18,34);GUI.BeginGroup(track);
+        GUI.Label(new Rect(0,23,width,19),"ТЕМПЕРАТУРА  "+Mathf.RoundToInt(currentTemperature)+" °C",info);
+        Rect track=new Rect(9,46,width-18,34);GUI.BeginGroup(track);
         float center=track.width*.5f,scroll=calendar.AbsoluteSeason+calendar.SeasonProgress;
         int first=Mathf.Max(0,calendar.AbsoluteSeason-3),last=calendar.AbsoluteSeason+3;
         var card=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,fontSize=10,fontStyle=FontStyle.Bold};
@@ -698,6 +839,7 @@ public sealed class CampPrototype : MonoBehaviour
             if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
             GUILayout.EndArea();return;
         }
+        DrawSnowfall();
         DrawMinimap();
         DrawSeasonTimeline();
         GUI.Box(new Rect(10,10,300,380),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,360));

@@ -2,7 +2,7 @@ using System;
 
 // Prototype calendar: twelve 30-day months, grouped into four 90-day seasons.
 // Year zero starts at the beginning of day 1. The calendar controls presentation
-// only; it does not currently apply weather, temperature or resource modifiers.
+// also drives prototype visuals and a displayed temperature, not gameplay modifiers.
 public sealed class SeasonCalendar
 {
     public const int DaysPerSeason = 90;
