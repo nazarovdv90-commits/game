@@ -1,6 +1,7 @@
 """Structural checks only; Unity compilation and visual behavior require the editor."""
 from pathlib import Path
 import re
+import json
 
 root = Path(__file__).resolve().parents[1]
 script = (root / 'Assets/Scripts/CampPrototype.cs').read_text(encoding='utf-8')
@@ -88,4 +89,7 @@ for zone in (16, 32, 64):
         origin = min(max(position - zone // 2, 0), 256 - zone)
         assert 0 <= origin and origin + zone <= 256
 assert [z * 8 for z in (16, 32, 64)] == [128, 256, 512]
+# JsonUtility used by save/load comes from this built-in Unity module.
+manifest = json.loads((root / "Packages" / "manifest.json").read_text())
+assert manifest["dependencies"].get("com.unity.modules.jsonserialize") == "1.0.0"
 print('PASS: Unity project structure, textures, controls and zone arithmetic (not an engine test)')
