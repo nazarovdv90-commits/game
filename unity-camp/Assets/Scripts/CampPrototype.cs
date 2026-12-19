@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-D";
+    const string MapVersion = "MAP-2026-12-18-E";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -512,7 +512,7 @@ public sealed class CampPrototype : MonoBehaviour
             river.Renderer.SetPropertyBlock(river.Properties);
         }
     }
-    bool PointerOverUI(){Vector3 p=Input.mousePosition;return p.x<310 && p.y>Screen.height-360;}
+    bool PointerOverUI(){Vector3 p=Input.mousePosition;return (p.x<310 && p.y>Screen.height-360) || (p.x>=Mathf.Max(320f,(Screen.width-440f)*.5f) && p.x<=Mathf.Max(320f,(Screen.width-440f)*.5f)+440f && p.y>Screen.height-82f);}
     void CameraControls()
     {
         float dt=Time.unscaledDeltaTime; float speed=distance*.6f*dt;
@@ -561,7 +561,30 @@ public sealed class CampPrototype : MonoBehaviour
         stocks[ResourceKind.Berries]=Mathf.Max(0,stocks[ResourceKind.Berries]-need);stocks[ResourceKind.Water]=Mathf.Max(0,stocks[ResourceKind.Water]-need);
         if(shortage){health--;message="Не хватает еды или воды.";}else if(health<3)health++;day++;
         if(health<=0){finished=true;success=false;message="Община не справилась. Создайте новый мир и попробуйте снова.";}
-        else if(day>=5&&stocks[ResourceKind.Berries]>=30&&stocks[ResourceKind.Water]>=20){finished=true;success=true;message="Община пережила первые дни!";}
+        else if(!success&&day>=5&&stocks[ResourceKind.Berries]>=30&&stocks[ResourceKind.Water]>=20){success=true;message="Община пережила первые дни! Можно продолжать игру.";}
+    }
+    void DrawSeasonTimeline()
+    {
+        var calendar=new SeasonCalendar(day,dayTime/DaySeconds);
+        const float width=440f,height=72f,tileWidth=104f;
+        float left=Mathf.Max(320f,(Screen.width-width)*.5f);
+        Rect panel=new Rect(left,10,width,height);GUI.Box(panel,GUIContent.none,boxStyle);
+        GUI.BeginGroup(panel);
+        var info=new GUIStyle(labelStyle){alignment=TextAnchor.MiddleCenter,fontSize=12,fontStyle=FontStyle.Bold};
+        GUI.Label(new Rect(0,3,width,21),"ГОД "+calendar.Year+"  ·  ДЕНЬ "+day+"  ·  "+SeasonCalendar.Names[calendar.SeasonIndex],info);
+        Rect track=new Rect(9,28,width-18,34);GUI.BeginGroup(track);
+        float center=track.width*.5f,scroll=calendar.AbsoluteSeason+calendar.SeasonProgress;
+        int first=Mathf.Max(0,calendar.AbsoluteSeason-3),last=calendar.AbsoluteSeason+3;
+        var card=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,fontSize=11,fontStyle=FontStyle.Bold};
+        var previous=GUI.color;
+        for(int i=first;i<=last;i++){
+            float x=center+(i-scroll)*tileWidth;
+            if(x>track.width||x+tileWidth<0)continue;
+            GUI.color=i==calendar.AbsoluteSeason?new Color(.78f,.86f,.68f,1f):new Color(.65f,.69f,.63f,.8f);
+            GUI.Box(new Rect(x,0,tileWidth-2,33),SeasonCalendar.Names[i%SeasonCalendar.SeasonsPerYear]+" · "+(i/SeasonCalendar.SeasonsPerYear),card);
+        }
+        GUI.color=new Color(1f,.84f,.43f,1f);GUI.DrawTexture(new Rect(center-1f,0,2f,34f),Texture2D.whiteTexture);
+        GUI.color=previous;GUI.EndGroup();GUI.EndGroup();
     }
     void OnGUI()
     {
@@ -579,6 +602,7 @@ public sealed class CampPrototype : MonoBehaviour
             if(GUILayout.Button("НАЧАТЬ ИГРУ",GUILayout.Height(38))){seed=new System.Random(Guid.NewGuid().GetHashCode()).Next(1,1000000);GenerateWorld();inMenu=false;}
             GUILayout.EndArea();return;
         }
+        DrawSeasonTimeline();
         GUI.Box(new Rect(10,10,300,350),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,330));
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);
         GUILayout.Label(MapVersion+" · Seed: "+seed,labelStyle);
@@ -588,7 +612,7 @@ public sealed class CampPrototype : MonoBehaviour
         if(next!=zoneIndex){zoneIndex=next;hasZone=false;if(outline!=null)outline.enabled=false;message="Размер изменён. Нажмите ПКМ на карте.";}
         GUILayout.Label(string.Format("Еда: {0}   Вода: {1}   Дерево: {2}   Камень: {3}",stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]),labelStyle);
         GUILayout.Label(string.Format("День {0}   Жители: {1}   Состояние: {2}/3",day,workers.Count,health),labelStyle);
-        GUILayout.Label(message,labelStyle); if(finished)GUILayout.Label(success?"ПОБЕДА":"ПОРАЖЕНИЕ",titleStyle);
+        GUILayout.Label(message,labelStyle); if(finished||success)GUILayout.Label(success?"ПЕРВЫЕ ДНИ ПРЕОДОЛЕНЫ":"ПОРАЖЕНИЕ",titleStyle);
         GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;if(GUILayout.Button("В меню"))inMenu=true;GUILayout.EndHorizontal();
         GUILayout.Label("ПКМ — зона сбора · WASD — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
         GUILayout.EndArea();
