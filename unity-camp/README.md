@@ -89,3 +89,6 @@ A CC0 Poly Haven boulder mesh and selected CC0 photographic albedo/normal maps h
 
 ### Landscape update (version T)
 Water no longer uses the colourful water atlas; streams and lakes share a simple animated ripple-normal shader. A larger lake, smaller lake, differently sized streams, higher terrain and a broad glacial-style valley are procedural and inspired by British landscapes, not imported maps. Spring snow fades to zero at the start of day 10. See [LANDSCAPE_NOTES.md](LANDSCAPE_NOTES.md) for sources, limitations, and the **old-save incompatibility**. Unity rendering and performance are untested.
+
+### Interface and time controls (version U)
+The HUD scales with the display and uses procedural era-inspired colours and materials: earthy tones in early eras, warmer parchment-like tones later, then darker industrial and modern palettes. These are visual design motifs, not historically documented interfaces. Choose ×1, ×1.5 or ×2 in the main panel; game simulation time, inhabitants and calendar accelerate together while camera controls and autosave intervals remain real-time. Pause stops simulation; the selected speed is stored in the save and defaults to ×1 for older compatible saves. The main HUD can scroll if its contents do not fit. GUI layout, hit testing and speed behaviour have not been tested inside Unity.

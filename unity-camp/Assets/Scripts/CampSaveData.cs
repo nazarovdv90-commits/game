@@ -3,7 +3,7 @@ using UnityEngine;
 
 [Serializable] public sealed class CampSaveData
 {
-    public int version=1,generatorVersion,seed,day,health,zoneIndex,zoneX,zoneZ,era;
+    public int version=1,generatorVersion,seed,day,health,zoneIndex,zoneX,zoneZ,era,speedIndex;
     public float dayTime,yaw,pitch,distance;
     public bool hasZone,paused,finished,success;
     public long startedUtcTicks;

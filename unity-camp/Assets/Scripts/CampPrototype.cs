@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 // No external assets or editor setup are required to enter play mode.
 public sealed class CampPrototype : MonoBehaviour
 {
-    const string MapVersion = "MAP-2026-12-18-T";
+    const string MapVersion = "MAP-2026-12-18-U";
     const int GridSize = 256;
     const float CellSize = 8f;
     const float MapSize = GridSize * CellSize; // 2048 metres; gathering cell side reduced fourfold.
@@ -60,6 +60,7 @@ public sealed class CampPrototype : MonoBehaviour
     readonly List<Building> buildings = new List<Building>();
     readonly List<Mesh> buildingMeshes = new List<Mesh>();
     int buildingMode=-1,era;bool constructionExpanded;
+    int speedIndex; static readonly float[] GameSpeeds={1f,1.5f,2f};
     Material shelterThatchMat,shelterHideMat,daubMat,brickMat,stoneWallMat,concreteMat,splitTimberMat,ashMat,reedsMat,furMat,packedEarthMat;
     readonly List<RiverView> riverViews = new List<RiverView>();
     float riverAccumulator, riverVisualAccumulator;
@@ -87,10 +88,11 @@ public sealed class CampPrototype : MonoBehaviour
     readonly float[,] streamProfiles = new float[3,257];
     readonly float[] lakeLevels = new float[2];
     GUIStyle titleStyle, labelStyle, boxStyle;
+    GUISkin eraSkin; int skinEra=-1; readonly List<Texture2D> uiTextures=new List<Texture2D>();
     Texture2D minimapTexture;
     readonly Dictionary<string,Texture2D> portraitPages=new Dictionary<string,Texture2D>();
     bool populationExpanded;
-    Vector2 populationScroll, familyScroll, constructionScroll;
+    Vector2 populationScroll, familyScroll, constructionScroll, mainScroll;
     Worker selectedResident;
     bool familyExpanded;
     readonly Dictionary<Material,Material> seasonalLeafMaterials=new Dictionary<Material,Material>();
@@ -445,7 +447,7 @@ public sealed class CampPrototype : MonoBehaviour
         foreach(var mesh in buildingMeshes)if(mesh!=null)Destroy(mesh);buildingMeshes.Clear();buildings.Clear();buildingMode=-1;era=0;constructionExpanded=false;
         nodes.Clear(); workers.Clear(); random = new WorldRandom(seed);
         stocks.Clear(); stocks[ResourceKind.Berries]=20; stocks[ResourceKind.Water]=20; stocks[ResourceKind.Wood]=10; stocks[ResourceKind.Stone]=10;
-        day=1; dayTime=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
+        day=1; dayTime=0; speedIndex=0; health=3; paused=false; finished=false; success=false; hasZone=false;populationExpanded=false;populationScroll=Vector2.zero;selectedResident=null;familyExpanded=false;familyScroll=Vector2.zero;
         TerrainData data = new TerrainData(); data.heightmapResolution=257; data.size=new Vector3(MapSize,TerrainHeight,MapSize);
         PrepareWaterProfiles();
         var heights = new float[257,257];
@@ -655,11 +657,11 @@ public sealed class CampPrototype : MonoBehaviour
         }
         if(Input.GetKeyDown(KeyCode.Escape)){if(buildingMode>=0){buildingMode=-1;message="Строительство отменено.";}else paused=!paused;}
         if(paused||finished){autoSaveTimer+=Time.unscaledDeltaTime;if(autoSaveTimer>=30f){autoSaveTimer=0f;SaveGame(false);}return;}
-        float dt=Time.deltaTime; dayTime+=dt;
+        float dt=Time.deltaTime*GameSpeeds[speedIndex]; dayTime+=dt;
         UpdateRiverSimulation(dt);
         snowClock+=dt;seasonalTimer+=dt;if(seasonalTimer>=1f){seasonalTimer=0f;UpdateSeasonVisuals(false);}
         foreach(var worker in workers) UpdateWorker(worker,dt);
-        if(dayTime>=DaySeconds){dayTime-=DaySeconds;EndDay();}
+        while(dayTime>=DaySeconds&&!finished){dayTime-=DaySeconds;EndDay();}
         autoSaveTimer+=Time.unscaledDeltaTime;if(autoSaveTimer>=30f){autoSaveTimer=0f;SaveGame(false);}
     }
     void UpdateRiverSimulation(float dt)
@@ -682,10 +684,14 @@ public sealed class CampPrototype : MonoBehaviour
 
         }
     }
+    float UIScale { get { return Mathf.Clamp(Mathf.Min(Screen.width/1280f,Screen.height/800f)*1.12f,.75f,2f); } }
+    float UIWidth { get { return Screen.width/UIScale; } }
+    float UIHeight { get { return Screen.height/UIScale; } }
+    Rect MainPanelRect(){return new Rect(10,10,300,410);}
     Rect MinimapRect()
     {
-        float size=Mathf.Clamp(Screen.width*.20f,140f,220f);
-        return new Rect(Screen.width-size-10f,10f,size,size);
+        float size=Mathf.Clamp(UIWidth*.20f,140f,220f);
+        return new Rect(UIWidth-size-10f,10f,size,size);
     }
     Rect TimelineRect()
     {
@@ -693,8 +699,8 @@ public sealed class CampPrototype : MonoBehaviour
     }
     bool PointerOverUI()
     {
-        Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x,Screen.height-p.y);
-        return new Rect(10,10,300,380).Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
+        Vector3 p=Input.mousePosition;Vector2 guiPoint=new Vector2(p.x/UIScale,(Screen.height-p.y)/UIScale);
+        return MainPanelRect().Contains(guiPoint)||MinimapRect().Contains(guiPoint)||TimelineRect().Contains(guiPoint)
             ||PopulationTabRect().Contains(guiPoint)||(populationExpanded&&PopulationPanelRect().Contains(guiPoint))
             ||(selectedResident!=null&&ResidentPanelRect().Contains(guiPoint))||ConstructionTabRect().Contains(guiPoint)
             ||(constructionExpanded&&ConstructionPanelRect().Contains(guiPoint));
@@ -1063,8 +1069,8 @@ public sealed class CampPrototype : MonoBehaviour
     }
     Rect ResidentPanelRect()
     {
-        float width=300f;float x=Mathf.Min(320f,Mathf.Max(0f,Screen.width-width-10f));
-        return new Rect(x,90,width,Mathf.Max(260f,Mathf.Min(620f,Screen.height-100f)));
+        float width=300f;float x=Mathf.Min(320f,Mathf.Max(0f,UIWidth-width-10f));
+        return new Rect(x,90,width,Mathf.Max(260f,Mathf.Min(620f,UIHeight-100f)));
     }
     Worker FindResident(Demography.Person person)
     {
@@ -1179,6 +1185,7 @@ public sealed class CampPrototype : MonoBehaviour
         GUI.DrawTexture(new Rect(r.xMax-2,r.y,2,r.height),Texture2D.whiteTexture);GUI.color=old;
     }
     void OnDestroy(){
+        DestroyEraSkin();
         if(minimapTexture!=null)Destroy(minimapTexture);
         if(flowerPatches!=null){var filter=flowerPatches.GetComponent<MeshFilter>();if(filter!=null&&filter.sharedMesh!=null)Destroy(filter.sharedMesh);}
         foreach(var material in seasonalLeafMaterials.Values)if(material!=null)Destroy(material);
@@ -1292,13 +1299,13 @@ public sealed class CampPrototype : MonoBehaviour
         if(snowAmount<.2f)return;
         Color previous=GUI.color;GUI.color=new Color(1f,1f,1f,Mathf.Clamp01((snowAmount-.2f)*.8f));
         int count=45;for(int i=0;i<count;i++){
-            float x=Mathf.Repeat(i*97.13f+Mathf.Sin(snowClock*.37f+i)*15f,Screen.width);
-            float y=Mathf.Repeat(i*149.71f+snowClock*(15f+(i%4)*7f),Screen.height);
+            float x=Mathf.Repeat(i*97.13f+Mathf.Sin(snowClock*.37f+i)*15f,UIWidth);
+            float y=Mathf.Repeat(i*149.71f+snowClock*(15f+(i%4)*7f),UIHeight);
             float size=2f+(i%3);GUI.DrawTexture(new Rect(x,y,size,size),Texture2D.whiteTexture);
         }GUI.color=previous;
     }
-    Rect ConstructionTabRect(){return new Rect(160,396,150,31);}
-    Rect ConstructionPanelRect(){return new Rect(10,432,290,Mathf.Max(90f,Mathf.Min(345f,Screen.height-440f)));}
+    Rect ConstructionTabRect(){return new Rect(160,426,150,31);}
+    Rect ConstructionPanelRect(){return new Rect(10,462,290,Mathf.Max(90f,Mathf.Min(345f,UIHeight-470f)));}
     void DrawConstruction()
     {
         if(GUI.Button(ConstructionTabRect(),(constructionExpanded?"▼":"▶")+" ПОСТРОЙКИ")){
@@ -1331,11 +1338,11 @@ public sealed class CampPrototype : MonoBehaviour
         }
         GUILayout.EndScrollView();GUILayout.EndArea();
     }
-    Rect PopulationTabRect(){return new Rect(10,396,144,31);}
+    Rect PopulationTabRect(){return new Rect(10,426,144,31);}
     Rect PopulationPanelRect()
     {
-        float height=Mathf.Max(50f,Mathf.Min(420f,Screen.height-440f));
-        return new Rect(10,432,265,height);
+        float height=Mathf.Max(50f,Mathf.Min(420f,UIHeight-470f));
+        return new Rect(10,462,265,height);
     }
     void DrawPopulation()
     {
@@ -1399,7 +1406,7 @@ public sealed class CampPrototype : MonoBehaviour
     CampSaveData CaptureSave()
     {
         var data=new CampSaveData{seed=seed,day=day,dayTime=dayTime,health=health,zoneIndex=zoneIndex,zoneX=zoneX,zoneZ=zoneZ,hasZone=hasZone,era=era,
-            paused=paused,finished=finished,success=success,yaw=yaw,pitch=pitch,distance=distance,cameraTarget=cameraTarget,
+            paused=paused,finished=finished,success=success,speedIndex=speedIndex,yaw=yaw,pitch=pitch,distance=distance,cameraTarget=cameraTarget,
             generatorVersion=2,startedUtcTicks=startedUtcTicks,randomState=random.State,stocks=new[]{stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]},
             nodeAmounts=new int[nodes.Count],residents=new SavedResident[workers.Count],buildings=new SavedBuilding[buildings.Count],rivers=new SavedRiver[riverViews.Count]};
         for(int i=0;i<nodes.Count;i++)data.nodeAmounts[i]=nodes[i].Amount;
@@ -1436,6 +1443,7 @@ public sealed class CampPrototype : MonoBehaviour
         if(s==null||s.version!=1||s.seed<=0||s.day<1||s.zoneIndex<0||s.zoneIndex>=ZoneSizes.Length||s.era<0||s.era>SocietyProgress.MaxEra||s.startedUtcTicks<=0||s.randomState==0||
            s.stocks==null||s.stocks.Length!=4||s.nodeAmounts==null||s.residents==null||s.residents.Length>Demography.PopulationLimit||s.buildings==null||s.rivers==null)
             throw new InvalidDataException("Неподдерживаемый или повреждённый файл сохранения.");
+        if(s.speedIndex<0||s.speedIndex>=GameSpeeds.Length)throw new InvalidDataException("Некорректная скорость времени.");
         if(s.startedUtcTicks>DateTime.MaxValue.Ticks||float.IsNaN(s.dayTime)||float.IsInfinity(s.dayTime)||s.dayTime<0f||s.dayTime>=DaySeconds)
             throw new InvalidDataException("Некорректная дата или время.");
         foreach(int stock in s.stocks)if(stock<0)throw new InvalidDataException("Некорректные запасы.");
@@ -1458,7 +1466,7 @@ public sealed class CampPrototype : MonoBehaviour
             seed=data.seed;GenerateWorld();
             if(nodes.Count!=data.nodeAmounts.Length||riverViews.Count!=data.rivers.Length)throw new InvalidDataException("Мир не совпадает с версией генератора.");
             foreach(var w in workers)if(w.Visual!=null)Destroy(w.Visual.gameObject);workers.Clear();
-            day=data.day;dayTime=data.dayTime;health=data.health;zoneIndex=data.zoneIndex;era=data.era;paused=data.paused;finished=data.finished;success=data.success;
+            day=data.day;dayTime=data.dayTime;speedIndex=data.speedIndex;health=data.health;zoneIndex=data.zoneIndex;era=data.era;paused=data.paused;finished=data.finished;success=data.success;
             startedUtcTicks=data.startedUtcTicks;yaw=data.yaw;pitch=data.pitch;distance=data.distance;cameraTarget=data.cameraTarget;
             stocks[ResourceKind.Berries]=data.stocks[0];stocks[ResourceKind.Water]=data.stocks[1];stocks[ResourceKind.Wood]=data.stocks[2];stocks[ResourceKind.Stone]=data.stocks[3];
             for(int i=0;i<nodes.Count;i++){nodes[i].Amount=data.nodeAmounts[i];nodes[i].Reserved=false;if(nodes[i].Visual!=null)nodes[i].Visual.SetActive(nodes[i].Amount>0);}
@@ -1490,12 +1498,65 @@ public sealed class CampPrototype : MonoBehaviour
             inMenu=false;saveStatus="";message="Игра загружена.";
         }catch(Exception e){saveStatus="Не удалось загрузить: "+e.Message;Debug.LogError(saveStatus);inMenu=true;}
     }
+    Texture2D MakeUITexture(Color fill,Color edge)
+    {
+        const int size=32;var tex=new Texture2D(size,size,TextureFormat.RGBA32,false);
+        tex.wrapMode=TextureWrapMode.Clamp;var pixels=new Color[size*size];
+        for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+            int d=Mathf.Min(Mathf.Min(x,y),Mathf.Min(size-1-x,size-1-y));
+            // Subtle handmade grain without random state or large texture files.
+            float grain=(((x*37+y*23+x*y*3)%19)-9)*.003f;
+            Color c=d<2?edge:fill; c.r=Mathf.Clamp01(c.r+grain);c.g=Mathf.Clamp01(c.g+grain);c.b=Mathf.Clamp01(c.b+grain);
+            pixels[y*size+x]=c;
+        }
+        tex.SetPixels(pixels);tex.Apply(false,true);uiTextures.Add(tex);return tex;
+    }
+    void DestroyEraSkin()
+    {
+        if(eraSkin!=null)Destroy(eraSkin);eraSkin=null;
+        foreach(var texture in uiTextures)if(texture!=null)Destroy(texture);uiTextures.Clear();
+    }
+    void EnsureEraSkin()
+    {
+        int currentEra=inMenu?0:era;
+        if(eraSkin!=null&&skinEra==currentEra)return;
+        DestroyEraSkin();skinEra=currentEra;
+        // Early materials evoke hide, clay and wood; later palettes shift towards
+        // parchment, dark iron and modern slate. They are design motifs, not period artefacts.
+        Color panel,edge,button;
+        if(currentEra<=1){panel=new Color(.20f,.145f,.10f,.95f);edge=new Color(.57f,.40f,.24f);button=new Color(.34f,.235f,.15f);}
+        else if(currentEra<=3){panel=new Color(.25f,.20f,.145f,.96f);edge=new Color(.68f,.53f,.31f);button=new Color(.38f,.30f,.20f);}
+        else if(currentEra<=5){panel=new Color(.16f,.17f,.16f,.96f);edge=new Color(.48f,.42f,.31f);button=new Color(.27f,.27f,.24f);}
+        else{panel=new Color(.10f,.15f,.17f,.96f);edge=new Color(.38f,.52f,.53f);button=new Color(.20f,.28f,.30f);}
+        var panelTex=MakeUITexture(panel,edge);var normal=MakeUITexture(button,edge);
+        var hover=MakeUITexture(Color.Lerp(button,edge,.34f),edge);
+        var active=MakeUITexture(Color.Lerp(button,edge,.55f),Color.Lerp(edge,Color.white,.25f));
+        eraSkin=Instantiate(GUI.skin);eraSkin.name="Era interface";
+        eraSkin.box.normal.background=panelTex;eraSkin.box.border=new RectOffset(6,6,6,6);
+        eraSkin.button.normal.background=normal;eraSkin.button.hover.background=hover;eraSkin.button.active.background=active;
+        eraSkin.button.onNormal.background=active;eraSkin.button.onHover.background=active;eraSkin.button.onActive.background=active;
+        eraSkin.button.border=new RectOffset(6,6,6,6);eraSkin.button.fontSize=13;eraSkin.button.fontStyle=FontStyle.Bold;
+        eraSkin.button.padding=new RectOffset(5,5,5,5);
+        Color ink=new Color(.96f,.90f,.78f);
+        eraSkin.button.normal.textColor=ink;eraSkin.button.hover.textColor=Color.white;eraSkin.button.active.textColor=Color.white;
+        eraSkin.button.onNormal.textColor=Color.white;eraSkin.button.onHover.textColor=Color.white;eraSkin.button.onActive.textColor=Color.white;
+        labelStyle=new GUIStyle(eraSkin.label){fontSize=14,wordWrap=true};labelStyle.normal.textColor=ink;
+        titleStyle=new GUIStyle(labelStyle){fontSize=18,fontStyle=FontStyle.Bold};titleStyle.normal.textColor=new Color(1f,.84f,.56f);
+        boxStyle=new GUIStyle(eraSkin.box);
+    }
     void OnGUI()
     {
-        if(labelStyle==null){labelStyle=new GUIStyle(GUI.skin.label){fontSize=14,wordWrap=true};labelStyle.normal.textColor=Color.white;titleStyle=new GUIStyle(labelStyle){fontSize=19,fontStyle=FontStyle.Bold};boxStyle=new GUIStyle(GUI.skin.box);}
+        var previousSkin=GUI.skin;var previousMatrix=GUI.matrix;
+        EnsureEraSkin();GUI.skin=eraSkin;
+        GUI.matrix=Matrix4x4.Scale(new Vector3(UIScale,UIScale,1f));
+        DrawInterface();
+        GUI.matrix=previousMatrix;GUI.skin=previousSkin;
+    }
+    void DrawInterface()
+    {
         if(inMenu)
         {
-            float w=440,h=410;Rect menu=new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
+            float w=440,h=410;Rect menu=new Rect((UIWidth-w)/2,(UIHeight-h)/2,w,h);GUI.Box(menu,GUIContent.none,boxStyle);
             GUILayout.BeginArea(new Rect(menu.x+24,menu.y+22,w-48,h-44));
             GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · НОВАЯ ИГРА",titleStyle);GUILayout.Space(8);
             GUILayout.Label("Мир: 2048 × 2048 м. Густой лес, степь, редколесье в стиле саванны, горы, овраги, реки и озёра создаются вместе.",labelStyle);
@@ -1515,7 +1576,8 @@ public sealed class CampPrototype : MonoBehaviour
         DrawSnowfall();
         DrawMinimap();
         DrawSeasonTimeline();
-        GUI.Box(new Rect(10,10,300,380),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,360));
+        GUI.Box(MainPanelRect(),GUIContent.none,boxStyle);GUILayout.BeginArea(new Rect(22,20,275,390));
+        mainScroll=GUILayout.BeginScrollView(mainScroll,false,true);
         GUILayout.Label("ДАЛЬНИЙ РУБЕЖ · ЛАГЕРЬ",titleStyle);
         GUILayout.Label(MapVersion+" · Seed: "+seed,labelStyle);
         if(!terrainTexturesReady) GUILayout.Label("ВНИМАНИЕ: не найдены текстуры рельефа!",labelStyle);
@@ -1525,12 +1587,15 @@ public sealed class CampPrototype : MonoBehaviour
         GUILayout.Label(string.Format("Еда: {0}   Вода: {1}   Дерево: {2}   Камень: {3}",stocks[ResourceKind.Berries],stocks[ResourceKind.Water],stocks[ResourceKind.Wood],stocks[ResourceKind.Stone]),labelStyle);
         GUILayout.Label(string.Format("День {0}   Жители: {1}   Состояние: {2}/3",day,workers.Count,health),labelStyle);
 
-        GUILayout.Label(message,labelStyle); if(finished||success)GUILayout.Label(success?"ПЕРВЫЕ ДНИ ПРЕОДОЛЕНЫ":"ПОРАЖЕНИЕ",titleStyle);
+        GUILayout.Label(message,labelStyle);
+        GUILayout.Label("СКОРОСТЬ ВРЕМЕНИ",labelStyle);
+        speedIndex=GUILayout.SelectionGrid(speedIndex,new[]{"×1", "×1,5", "×2"},3);
+        if(finished||success)GUILayout.Label(success?"ПЕРВЫЕ ДНИ ПРЕОДОЛЕНЫ":"ПОРАЖЕНИЕ",titleStyle);
         GUILayout.BeginHorizontal();if(GUILayout.Button(paused?"Продолжить":"Пауза"))paused=!paused;
         if(GUILayout.Button("Сохранить"))SaveGame(true);
         if(GUILayout.Button("В меню")){if(SaveGame(false))inMenu=true;}GUILayout.EndHorizontal();
         GUILayout.Label("Alt + ПКМ — сбор · ЛКМ перетащить — камера · средняя кнопка — поворот · колесо — масштаб",labelStyle);
-        GUILayout.EndArea();
+        GUILayout.EndScrollView();GUILayout.EndArea();
         DrawPopulation();
         DrawConstruction();
         DrawResidentPanel();
