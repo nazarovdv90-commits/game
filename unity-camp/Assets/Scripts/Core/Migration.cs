@@ -13,7 +13,7 @@ namespace DalnyRubezh
         float[] lengths;
         float distance;
         float Spacing => Species==Species.Mammoth ? 1.65f : Species==Species.Bison ? 1.16f : .91f;
-        float Speed => Species==Species.Mammoth ? .22f : Species==Species.Bison ? .28f : .34f;
+        internal float Speed => Species==Species.Mammoth ? .22f : Species==Species.Bison ? .28f : .34f;
 
         internal void Depart(List<Vector2> points)
         {

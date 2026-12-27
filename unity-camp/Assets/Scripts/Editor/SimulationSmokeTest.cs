@@ -21,6 +21,9 @@ namespace DalnyRubezh.EditorTools
         [MenuItem("Мы были племенем/Проверка хищников")]
         public static void RunPredators() => GameSim.CheckPredators();
 
+        public static void RunBowls()=>GameSim.CheckBowls();
+        public static void RunYear()=>GameSim.CheckYear();
+        public static void RunSurvival()=>GameSim.CheckSurvival();
         public static void RunWinter()=>GameSim.CheckWinter();
         public static void RunDryShelter()=>GameSim.CheckDryShelter();
         public static void RunHousing(){

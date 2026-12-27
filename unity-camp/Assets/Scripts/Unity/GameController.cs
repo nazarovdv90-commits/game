@@ -255,7 +255,7 @@ namespace DalnyRubezh
         {
             string err; var t = Sim.CreateGather(new HashSet<int>(Zone), out err);
             if (t == null) { ShowToast(err); return; }
-            ShowToast("Зона сбора задана. Жители сами выберут, кто и когда возьмётся за работу.");
+            ShowToast(Sim.SeasonalSupplies?"Жители вернутся за ягодами, кореньями и ветками по мере надобности.":"Зона сбора задана. Жители сами выберут, кто и когда возьмётся за работу.");
             EndTool();
         }
 
@@ -316,7 +316,7 @@ namespace DalnyRubezh
             float best = 28f;
             foreach (var s in Sim.Settlers)
             {
-                if (!s.Alive) continue;
+                if (!s.Alive || (s.Housed && s.State==SState.Sleeping)) continue;
                 var sp = ToScreen(View.VisibleWorld(s) + Vector3.up * (s.State==SState.Sleeping?.35f:Sim.IsChild(s)?1f:1.55f));
                 if (sp == null) continue;
                 float d = Vector2.Distance(sp.Value, screen);

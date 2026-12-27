@@ -117,7 +117,7 @@ namespace DalnyRubezh
             if(FrontItem(x+8,y+174,"Настройки")){ optionTab=0;front=Front.Options; }
             if(FrontItem(x+8,y+232,"Выход")) front=Front.Exit;
             FitLabel(new Rect(x,752,460,55),fileError,fileError.StartsWith("Игра сохранена")?good:warn);
-            FitLabel(new Rect(x,834,380,25),"АЛЬФА    /    0.6.0b.12",small);
+            FitLabel(new Rect(x,834,380,25),"АЛЬФА    /    0.6.0b.19",small);
         }
 
         static readonly string[] guidance={

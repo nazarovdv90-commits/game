@@ -15,7 +15,7 @@ namespace DalnyRubezh {
     public Vector2 VisibleCell(Settler s)=>centres.TryGetValue(s.Id,out var p)?p:s.Pos;
     public Vector3 VisibleWorld(Settler s)=>map.ToWorld(VisibleCell(s));
     static float ModelScale(bool child)=>child?.94f:1.4f;
-    float BodyRadius(Settler s)=>ModelScale(sim.IsChild(s))*(s.State==SState.Sleeping?1.18f:.71f);
+    float BodyRadius(Settler s)=>ModelScale(sim.IsChild(s))*(s.State==SState.Sleeping?1.38f:.71f);
 
     bool Dry(Vector2 p,float r){
         if(p.x<r || p.y<r || p.x>=map.N-r || p.y>=map.N-r)return false;
@@ -80,6 +80,13 @@ namespace DalnyRubezh {
         throw new System.InvalidOperationException("No free ground for resident");
     }
 
+    Building BedFor(Settler s){
+        if(s.Housed && (s.State==SState.Sleeping || s.Next==Arrive.Bed))
+            foreach(var b in sim.Camp.Buildings)
+                if(b.Done && b.Kind==BuildingKind.Shelter && b.Occupants.Contains(s.Id))return b;
+        return null;
+    }
+
     void ArrangeResidents(float frame){
         occupied.Clear();
         // The camp has three permanent stacks of supplies (DressCamp).
@@ -94,6 +101,19 @@ namespace DalnyRubezh {
             foreach(var s in sim.Settlers){
                 if(!s.Alive || (s.State==SState.Walking)!=(group==1))continue;
                 Vector2 target=s.HasPrevious?Vector2.Lerp(s.VisualPrevious,s.Pos,frame):s.Pos;
+                var home=BedFor(s);
+                if(home!=null && s.State==SState.Sleeping){
+                    // Four parallel beds within the existing shelter footprint.
+                    var offset=home.Orientation*Vector3.right*((home.Occupants.IndexOf(s.Id)-1.5f)*1.02f);
+                    centres[s.Id]=home.Pos+new Vector2(offset.x,offset.z)/GameConfig.CellMeters;
+                    anchors[s.Id]=target;
+                    continue;
+                }
+                if(home!=null && s.State==SState.Walking && sim.Book.version>=14 &&
+                   s.PathI==s.Path.Count-1 && s.Path.Count>=2 && s.Path[s.PathI-1]==home.Entrance){
+                    centres[s.Id]=anchors[s.Id]=target;
+                    continue;
+                }
                 float metres=BodyRadius(s);
                 Vector2 spot=Reserve(s,target,metres/GameConfig.CellMeters);
                 centres[s.Id]=spot; anchors[s.Id]=target;

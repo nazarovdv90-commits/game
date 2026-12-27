@@ -40,7 +40,7 @@ namespace DalnyRubezh {
  }
  public class Playtest : MonoBehaviour {
   [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-  static void Init(){if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-wideTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-valleyTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-winterTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-housingTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-rangeTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-coastTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-campTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-uiTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-headerTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-herdTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-predatorTest")>=0)new GameObject("Test").AddComponent<Playtest>();}
+  static void Init(){if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-motionTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-workTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-wideTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-valleyTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-winterTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-housingTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-rangeTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-coastTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-campTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-uiTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-headerTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-herdTest")>=0 || System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-predatorTest")>=0)new GameObject("Test").AddComponent<Playtest>();}
   IEnumerator Capture(string file){
     yield return new WaitForEndOfFrame();
     var t=ScreenCapture.CaptureScreenshotAsTexture();
@@ -51,9 +51,10 @@ namespace DalnyRubezh {
     ui.testSaveFolder=Directory.CreateDirectory(Path.Combine(Application.temporaryCachePath,"slots-"+System.Guid.NewGuid().ToString("N"))).FullName;
     var g=GameSim.Create(new GameSetup{Seed=7});
     c.StartGame(g.Setup,g);g.Advance(100);
-    foreach(var item in new[]{Recipe.Shelter,Recipe.Campfire,Recipe.Waterskin,Recipe.Shell,Recipe.ShamanHut,Recipe.Knife,Recipe.Axe,Recipe.Spear,Recipe.Torch})
+    foreach(var item in new[]{Recipe.Shelter,Recipe.Campfire,Recipe.Waterskin,Recipe.Bowl,Recipe.ShamanHut,Recipe.Knife,Recipe.Axe,Recipe.Spear,Recipe.Torch})
         if(!ui.RecipeIcon(item))Debug.LogError("ICON_FAIL "+item.Name);
     ui.PreviewList(0);yield return null;yield return Capture("recipesCamp");
+    ui.testCursor=ui.RecipeSpot(3);yield return null;yield return Capture("bowl19");
     ui.PreviewList(1);yield return null;yield return Capture("recipesTools");
     ui.PreviewList(-1);c.Overlay=Overlay.Pause;yield return null;yield return Capture("pause54");
     ui.OpenSaves(true);ui.PickSlot(0);
@@ -172,9 +173,159 @@ namespace DalnyRubezh {
     }
     Application.Quit();
   }
+  IEnumerator MotionTest(GameController c){
+    var g=GameSim.Create(new GameSetup{Seed=1,Biome=Biome.Steppe,Children=2});
+    var p=g.Camp.Pos;
+    int kids=0;
+    foreach(var s in g.Settlers){
+        if(g.IsChild(s)){s.Sex=kids==0?Sex.Male:Sex.Female;s.Pos=p+new Vector2(-.39f+.76f*kids,-1.7f);kids++;}
+        else{
+            s.Sex=s.Id==2||s.Id==3?Sex.Female:Sex.Male;
+            s.Pos=p+new Vector2((s.Id%5-2)*.79f,-2.5f-s.Id/5);
+            if(s.Id==1||s.Id==3){s.State=SState.Working;s.Next=s.Id==1?Arrive.Build:Arrive.Gather;}
+        }
+    }
+    c.StartGame(g.Setup,g);c.Toast=null;g.Notices.Clear();
+    c.FocusPos=g.Map.ToWorld(p-Vector2.up*2.7f);c.Dist=25;c.Pitch=19;c.Yaw=175;
+    yield return null;yield return null;yield return Capture("tribe14");
+    var hud=c.GetComponent<GameHud>();
+    hud.enabled=false;
+    var resident=g.Settlers.Find(s=>!g.IsChild(s) && s.Sex==Sex.Male && s.Id%3==2);
+    if(resident!=null){
+        c.FocusPos=c.View.VisibleWorld(resident);c.Cam.fieldOfView=17;
+        yield return null;yield return Capture("resident16");
+    }
+    c.Cam.fieldOfView=45;hud.enabled=true;
+    var male=c.View.transform.GetComponentsInChildren<SkinnedMeshRenderer>();
+    bool boy=false,girl=false;
+    foreach(var sk in male){boy|=sk.sharedMesh.name=="Boy";girl|=sk.sharedMesh.name=="Girl";}
+    bool ok=boy&&girl&&c.View.CheckSkins();
+    g.Settlers[0].BirthDay=-25*360;
+    c.Paused=false;c.SpeedIdx=0;
+    yield return new WaitForSecondsRealtime(.42f);
+    int before=g.Book.ticks;c.SpeedIdx=3;
+    yield return new WaitForSecondsRealtime(.5f);
+    c.Paused=true;int after=g.Book.ticks;
+    yield return new WaitForSecondsRealtime(.22f);
+    ok &= before>0 && after>before && after==g.Book.ticks;
+    Debug.Log("MOTION speed "+before+" "+after+" "+g.Book.ticks);
+    c.View.ShowCases(p);
+    c.FocusPos=g.Map.ToWorld(p+Vector2.up*2.9f);c.Pitch=22;c.Yaw=0;
+    yield return null;yield return Capture("animals14");
+    hud.enabled=false;c.Cam.fieldOfView=27;
+    c.FocusPos=g.Map.ToWorld(p+new Vector2(-2.45f,3.5f));
+    yield return null;yield return Capture("mammoth16");
+    c.Cam.fieldOfView=45;hud.enabled=true;
+    c.FocusPos=g.Map.ToWorld(p+Vector2.up*2.9f);
+    c.View.ShowCases(p,true);
+    yield return null;yield return Capture("feed14");
+    if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-motionReel")>=0){
+        c.GetComponent<GameHud>().enabled=false;
+        string folder=Path.Combine(Application.dataPath,"..","MotionFrames");
+        Directory.CreateDirectory(folder);
+        for(int frame=0;frame<336;frame++){
+            c.View.ReelFrame(c,p,frame);
+            yield return new WaitForEndOfFrame();
+            var img=ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(folder,frame.ToString("D4")+".jpg"),img.EncodeToJPG(94));Destroy(img);
+        }
+    }
+    Debug.Log(ok?"MOTION_OK":"MOTION_FAIL");
+    Application.Quit(ok?0:1);
+  }
+  IEnumerator WorkTest(GameController c){
+    var g=GameSim.Create(new GameSetup{Seed=1,Biome=Biome.MixedForest});
+    var p=g.Camp.Pos;
+    var hut=new Building{Id=1,Kind=BuildingKind.Shelter,Done=true,Pos=p+new Vector2(1,1)};
+    g.Camp.Buildings.Add(hut);
+    g.Camp.Buildings.Add(new Building{Id=2,Kind=BuildingKind.Campfire,Lit=true,Done=true,Fuel=8,Pos=p+new Vector2(-1,1)});
+    c.StartGame(g.Setup,g);c.Toast=null;g.Notices.Clear();
+    c.FocusPos=g.Map.ToWorld(p);c.Dist=25;c.Pitch=26;c.Yaw=38;
+    for(int i=0;i<4;i++){
+        var s=g.Settlers[i];s.State=SState.Working;
+        s.Next=new[]{Arrive.Build,Arrive.Gather,Arrive.Craft,Arrive.FireExp}[i];
+        s.Pos=p+new Vector2(1.1f-i*.7f,-.27f);s.HasPrevious=false;
+    }
+    yield return null;yield return null;yield return Capture("campWork");
+    g.Book.ticks+=3;
+    yield return null;yield return Capture("campPose");
+    foreach(var h in g.Map.Herds)if(h.Species!=Species.Hare && h.Count>0){
+        h.Confirmed=true;g.Map.Reveal(h.Center,48);c.FocusPos=g.Map.ToWorld(h.Center);
+        c.Pitch=39;c.Yaw=115;yield return null;yield return null;yield return Capture("campWild");break;
+    }
+    var night=GameSim.Create(new GameSetup{Seed=1,Biome=Biome.MixedForest});
+    night.Camp.Buildings.Add(hut);
+    night.Cal.Minutes=night.Cal.Dusk*60+1;
+    night.Advance(480);
+    c.StartGame(night.Setup,night);c.Toast=null;night.Notices.Clear();
+    c.FocusPos=night.Map.ToWorld(hut.Pos);c.Pitch=55;c.Dist=26;c.Yaw=15;
+    yield return null;yield return null;
+    int inside=0,outside=0;
+    Settler first=null;
+    foreach(var s in night.Settlers){
+        var model=c.View.TestWalker(s.Id);
+        if(s.State!=SState.Sleeping || model.forward.y<.99f || !model.Find("Grass bed").gameObject.activeInHierarchy)
+            throw new System.Exception("SLEEP_FAIL pose "+s.Id+" "+s.Activity);
+        if(s.Housed){
+            if(s.Pos!=hut.Pos || !hut.Occupants.Contains(s.Id) || !s.Path.Contains(hut.Entrance) ||
+                Vector2.Distance(c.View.VisibleCell(s),hut.Pos)>.4f)throw new System.Exception("SLEEP_FAIL bed");
+            inside++;
+        }else{outside++;first=s;}
+    }
+    if(inside!=4 || outside==0)throw new System.Exception("SLEEP_FAIL capacity");
+    yield return Capture("sleepCamp");
+    c.FocusPos=c.View.VisibleWorld(first);c.Dist=10;c.Pitch=49;
+    yield return null;yield return Capture("sleepOutside");
+    night.Cal.Minutes=night.Cal.Dawn*60+1;night.Advance(night.Book.ticks+2);
+    yield return null;yield return null;
+    foreach(var s in night.Settlers)
+        if(s.Housed || c.View.TestWalker(s.Id).Find("Grass bed").gameObject.activeSelf)
+            throw new System.Exception("SLEEP_FAIL wake");
+    for(int x=-4;x<=4 && night.Camp.Buildings.Count<3;x++)
+        for(int y=-4;y<=4 && night.Camp.Buildings.Count<3;y++){
+            var site=night.Camp.Pos+new Vector2(x,y);
+            if(night.PlacementProblem(site)==null)
+                night.Camp.Buildings.Add(new Building{Id=3+night.Camp.Buildings.Count,Kind=BuildingKind.Shelter,Done=true,Pos=site});
+        }
+    night.Cal.Minutes=night.Cal.Dusk*60+1;
+    night.Advance(night.Book.ticks+480);
+    c.FocusPos=night.Map.ToWorld(night.Camp.Pos);c.Dist=48;
+    yield return null;yield return null;
+    foreach(var s in night.Settlers){
+        var bed=night.Camp.Buildings.Find(b=>b.Occupants.Contains(s.Id));
+        Debug.Log("BED "+s.Id+" "+s.Activity+" pos "+s.Pos+" home "+bed?.Pos+" shown "+c.View.VisibleCell(s));
+        }
+    foreach(var s in night.Settlers){
+        var bed=night.Camp.Buildings.Find(b=>b.Occupants.Contains(s.Id));
+        if(bed==null || s.State!=SState.Sleeping || s.Pos!=bed.Pos ||
+            Vector2.Distance(c.View.VisibleCell(s),bed.Pos)>.4f)
+            throw new System.Exception("SLEEP_FAIL full camp "+s.Id);
+    }
+    Debug.Log("SLEEP_OK inside "+inside+" outside "+outside+" full camp "+night.Settlers.Count);
+    if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-shelterArt")>=0){
+        c.GetComponent<GameHud>().enabled=false;
+        foreach(var biome in new[]{Biome.MixedForest,Biome.Steppe,Biome.Tundra,Biome.Jungle}){
+            var site=GameSim.Create(new GameSetup{Seed=1,Biome=biome});
+            var house=new Building{Id=1,Done=true,Kind=BuildingKind.Shelter,Pos=site.Camp.Pos+new Vector2(2,2)};
+            site.Camp.Buildings.Add(house);
+            site.Cal.Minutes=720;
+            c.StartGame(site.Setup,site);c.FocusPos=site.Map.ToWorld(house.Pos);
+            c.Dist=25;c.Pitch=18;c.Yaw=16;c.Cam.fieldOfView=24;
+            yield return null;yield return null;yield return Capture("shelter17"+biome);
+            Debug.Log("SHELTER_VIEW "+biome+" "+site.Map.Housing.Id);
+        }
+    }
+    Debug.Log("WORK_OK");Application.Quit();
+  }
   IEnumerator Start(){
     Application.runInBackground=true; Debug.Log("CAMP_BEGIN"); yield return new WaitForSeconds(.5f);
     var c=Object.FindAnyObjectByType<GameController>();
+    if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-motionTest")>=0){
+        yield return MotionTest(c);yield break;
+    }
+    if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-workTest")>=0){
+        yield return WorkTest(c);yield break;
+    }
     if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-wideTest")>=0){
         var hudWide=c.GetComponent<GameHud>();
         string tag="wide"+Screen.width+"x"+Screen.height;

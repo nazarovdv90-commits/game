@@ -12,7 +12,7 @@ namespace DalnyRubezh
     public partial class GameSim
     {
         const float FuelCapacity = 10f;      // [ОТКРЫТО] вместимость костра
-        const float FuelRefillBelow = 8f;    // [ОТКРЫТО]
+        float FuelRefillBelow => SeasonalSupplies && Cal.HourOfDay>=Cal.Dusk-3 ? 9.5f : 8f;    // [ОТКРЫТО]
 
         // ---------- Допуск к работам ----------
         public bool Allowed(Settler s, bool heavy, bool dangerous, bool distant)
@@ -78,6 +78,8 @@ namespace DalnyRubezh
                 case SState.Resting:
                     s.WorkLeft -= dt;
                     if (Cal.IsNight && !IsAway(s)) { GoToBed(s); return; }
+                    if(SeasonalSupplies && Cal.HourOfDay>=Cal.Dusk-2 && !IsChild(s) && !s.Carrying && NeedsFuel() &&
+                        Allowed(s,false,false,false) && !AnyoneDoing(Arrive.Fuel) && StartFuel(s))return;
                     if (TryThirst(s)) return;
                     if (s.WorkLeft <= 0f) { s.State = SState.Idle; s.WorkedMin = 0f; s.Next = Arrive.None; }
                     return;
@@ -101,7 +103,7 @@ namespace DalnyRubezh
             if (IsAway(s)) return false;
             if (Cal.IsNight)
             {
-                if ((s.Next == Arrive.Bed || s.Next == Arrive.Drink) && s.State == SState.Walking) return false;
+                if ((s.Next == Arrive.Bed || s.Next == Arrive.Drink || (SeasonalSupplies && s.Next==Arrive.Fuel)) && s.State == SState.Walking) return false;
                 if (s.Carrying && s.Next != Arrive.Deliver) { StartDeliver(s); return true; }
                 if (!s.Carrying) { if (TryThirst(s, true)) return true; GoToBed(s); return true; }
                 return false;
@@ -116,17 +118,25 @@ namespace DalnyRubezh
             int half = Cal.HourOfDay < 12f ? 0 : 1;
             float into = (Cal.HourOfDay - half * 12f) * 60f;
             if (s.Drank[half] || (!force && into < 180f) || Cal.Minutes < s.RetryDrink) return false;
+            bool nearCamp=WaterCapacity>0 && (s.Pos-Camp.Pos).sqrMagnitude<=25f && !Map.CutOff(Camp.Pos);
+            if(nearCamp && StoredWater>0){
+                StoredWater--;DrinksFromCamp++;
+                s.Drank[half]=true;s.HalfMissed=0;
+                return false; // No need to interrupt the current job.
+            }
             Vector2 shore;
             if (!Map.NearestKnownShore(s.Pos, out shore))
             { s.RetryDrink = Cal.Minutes + 30; s.Blocker = "Источник воды неизвестен"; return false; }
             ReleaseJob(s);
             if (!StartWalk(s, shore, Arrive.Drink)) { s.State = SState.Idle; s.RetryDrink = Cal.Minutes + 30; s.Blocker = "Нет прохода к воде"; return true; }
-            s.Activity = "Идёт к воде"; s.Blocker = null;
+            if(nearCamp && !IsChild(s) && !s.Carrying && EmptyBowlAvailable())s.WaterLoad=-1;
+            s.Activity = s.WaterLoad<0?"Идёт за водой с чашей":"Идёт к воде"; s.Blocker = null;
             return true;
         }
 
         public void ReleaseJob(Settler s)
         {
+            if(s.WaterLoad<0)s.WaterLoad=0;
             if (s.Target != null) { if (s.Target.ClaimedBy == s.Id) s.Target.ClaimedBy = -1; s.Target = null; }
             if (s.Task != null) { s.Task.Workers.Remove(s.Id); s.Task = null; }
             s.Site = null; s.Returning = false;
@@ -139,11 +149,34 @@ namespace DalnyRubezh
             Vector2 spot = Camp.Pos + RingOffset(s.Id, 5f, 3f);
             foreach (var b in Camp.Buildings)
                 if (b.Kind == BuildingKind.Shelter && b.Done && !Map.CutOff(b.Pos) && b.Occupants.Count < b.Capacity)
-                { b.Occupants.Add(s.Id); s.Housed = true; spot = b.Pos + RingOffset(s.Id, 1.2f, 0.3f); break; }
+                {
+                    if (Book.version >= 14)
+                    {
+                        if (!WalkInside(s, b)) continue;
+                        b.Occupants.Add(s.Id);
+                        s.Housed = true;
+                        s.Activity = "Идёт спать";
+                        return;
+                    }
+                    b.Occupants.Add(s.Id); s.Housed = true;
+                    spot = b.Pos + RingOffset(s.Id, 1.2f, 0.3f);
+                    break;
+                }
             var fire = Campfire;
             if (!s.Housed && fire != null) spot = fire.Pos + RingOffset(s.Id, 2.5f, 1f);
             s.Activity = "Идёт спать";
             if (!StartWalk(s, spot, Arrive.Bed)) { s.State = SState.Sleeping; s.Activity = s.Housed ? "Спит в укрытии" : "Спит под открытым небом"; }
+        }
+
+        bool WalkInside(Settler s, Building home)
+        {
+            var door = home.Entrance;
+            if (Map.Passable((int)door.x, (int)door.y) && StartWalk(s, door, Arrive.Bed))
+            {
+                s.Path.Add(home.Pos);
+                return true;
+            }
+            return StartWalk(s, home.Pos, Arrive.Bed);
         }
 
         void Wake(Settler s)
@@ -174,11 +207,13 @@ namespace DalnyRubezh
             int pp = PostDays(s);
             if (pp >= 0 && pp < 30) { Rest(s, 60f); s.Activity = "Отдыхает после родов"; return; }
             if (s.Carrying) { StartDeliver(s); return; }
+            if(SeasonalSupplies && age>=GameConfig.WorkAge && NeedsFuel() && !AnyoneDoing(Arrive.Fuel) &&
+                Allowed(s,false,false,false) && StartFuel(s))return;
             if (s.WorkedMin >= GameConfig.WorkDayHours * 60f) { Rest(s, GameConfig.RestHoursAfterShift * 60f); s.Activity = "Отдыхает после смены"; return; }
 
             bool child = age < GameConfig.WorkAge;
             if(!child&&Queue.Count>0&&Allowed(s,false,false,false)&&StartCraft(s))return;
-            if(!child&&Allowed(s,false,true,true)&&TryFish(s))return;
+            if(!AdaptiveFishing&&!child&&Allowed(s,false,true,true)&&TryFish(s))return;
             float best = float.MinValue; int kind = -1; WorkTask bt = null; MapObject bo = null;
             foreach (var t in Tasks)
             {
@@ -208,6 +243,7 @@ namespace DalnyRubezh
                 {
                     if (t.Resolved || t.Workers.Count >= t.MaxWorkers || Cal.Minutes < t.RetryAt || !Allowed(s, false, true, true)) continue;
                     float sc = Score(s, 3, Vector2.Distance(s.Pos, t.Herd.Center) * 0.5f, 1);
+                    if(AdaptiveFishing && FoodDays<1.5f)sc+=1.25f;
                     if (sc > best) { best = sc; kind = 3; bt = t; bo = null; }
                 }
             }
@@ -216,6 +252,11 @@ namespace DalnyRubezh
                 if (NeedsFuel() && !AnyoneDoing(Arrive.Fuel)) { float sc = 3f + (float)rng.NextDouble() * 0.1f; if (sc > best) { best = sc; kind = 4; } }
                 if (CanFireExp() && !AnyoneDoing(Arrive.FireExp))
                 { float sc = (WinterFishing?2f:0.7f) + 0.4f * s.Incl[4] + 0.3f * s.Skill[4]; if (sc > best) { best = sc; kind = 5; } }
+            }
+            if(AdaptiveFishing && !child && Fishing && Allowed(s,false,true,true)){
+                // Urgent fuel, fire experiments and explicit hunt orders keep their staff.
+                float fishScore=(FoodDays<1?2.3f:FoodDays<2?1.18f:.52f)+.25f*s.Skill[3];
+                if(kind!=4 && kind!=5 && kind!=3 && fishScore>best && TryFish(s))return;
             }
             bool ok = false;
             switch (kind)
@@ -237,10 +278,13 @@ namespace DalnyRubezh
             return false;
         }
 
+        // Keep a building reserve. A log is split only once a resident reaches the fire.
+        int SpareBrush => SeasonalSupplies && ShelterCapacity>=Alive ? Mathf.Max(0,Mathf.FloorToInt(Camp.Get(Item.Boughs))-6) : 0;
+        bool CanSplitLog => Book.version>=13 && ShelterCapacity>=Alive && Camp.Get(Item.Logs)>=3;
         bool NeedsFuel()
         {
             var f = Campfire;
-            if (f == null || f.Fuel >= FuelRefillBelow || Camp.Get(Item.Branches) < 1f) return false;
+            if (f == null || f.Fuel >= FuelRefillBelow || (Camp.Get(Item.Branches) < 1f && !CanSplitLog && SpareBrush==0)) return false;
             return Cal.IsNight || Cal.HourOfDay >= Cal.Dusk - 3f || Temp == TempClass.Cold;
         }
 
@@ -271,16 +315,34 @@ namespace DalnyRubezh
             return Allowed(s, heavy, false, fromCamp > GameConfig.DistantCells);
         }
 
+        // Leave renewable resources in the field while the store has a buffer.
+        bool EnoughForNow(ObjKind kind, bool food, bool sticks, bool brush){
+            switch(kind){
+                case ObjKind.BerryBush: case ObjKind.RootPlant:return food;
+                case ObjKind.BranchGroup:return sticks;
+                case ObjKind.BoughGroup:return brush;
+                default:return false;
+            }
+        }
+
         MapObject FindObject(Settler s, WorkTask t)
         {
             MapObject best = null; float bd = float.MaxValue;
+            bool lowFuel=Book.version>=13 && Campfire!=null && Camp.Get(Item.Branches)<8 && s.Id%3==0;
+            bool food=SeasonalSupplies && FoodDays>=3f;
+            bool sticks=SeasonalSupplies && Camp.Get(Item.Branches)>=DailyFuel*4;
+            bool brush=SeasonalSupplies && Camp.Get(Item.Boughs)>=24;
+            bool needRoots=SeasonalSupplies && FoodDays<1.6f && s.Id%3!=0;
             bool winterSupplies=WinterFishing && (ShelterCapacity<Alive || Campfire==null);
             for (int i = 0; i < t.Objs.Count; i++)
             {
                 var o = t.Objs[i];
-                if (!CanGather(s, o)) continue;
+                if (o.Depleted || (SeasonalSupplies && EnoughForNow(o.Kind,food,sticks,brush)) || !CanGather(s,o)) continue;
                 float d = (o.Pos - s.Pos).sqrMagnitude;
-                if(winterSupplies){
+                if(SeasonalSupplies && lowFuel && (o.Kind==ObjKind.BranchGroup || o.Kind==ObjKind.BoughGroup))d*=.003f;
+                else if(needRoots && o.Kind==ObjKind.RootPlant)d*=.004f;
+                else if(lowFuel && (o.Kind==ObjKind.BranchGroup || o.Kind==ObjKind.Log))d*=.012f;
+                else if(winterSupplies){
                     if(o.Kind==ObjKind.BoughGroup || o.Kind==ObjKind.BranchGroup || o.Kind==ObjKind.StoneCache)d*=.01f;
                 }
                 else if(s.Id%4!=0 && FoodDays<1.3f && (o.Kind==ObjKind.BerryBush || o.Kind==ObjKind.RootPlant))d*=.03f;
@@ -289,12 +351,23 @@ namespace DalnyRubezh
             return best;
         }
 
+        float PlantYield(MapObject o){
+            float season=SeasonGatherMult;
+            if(o.Kind==ObjKind.RootPlant){
+                // Underground stores remain edible longer than berries in a dry or frozen season.
+                if(SeasonalSupplies)return 2f*Mathf.Max(.85f,season)*Map.YieldAt(o.Pos);
+                return GameConfig.RootPortions*season*Map.YieldAt(o.Pos);
+            }
+            float berries=GameConfig.BerriesPerAdultDay/GameConfig.WorkDayHours*GameConfig.BushManHours;
+            return berries*season*Map.YieldAt(o.Pos)*(SeasonalSupplies?1.12f:1f);
+        }
+
         float ObjWeight(MapObject o)
         {
             switch (o.Kind)
             {
-                case ObjKind.BerryBush: return 0.75f * GameConfig.FoodWeight;
-                case ObjKind.RootPlant: return GameConfig.RootPortions * GameConfig.FoodWeight;
+                case ObjKind.BerryBush: return (SeasonalSupplies?PlantYield(o):.75f)*GameConfig.FoodWeight;
+                case ObjKind.RootPlant: return (SeasonalSupplies?PlantYield(o):GameConfig.RootPortions)*GameConfig.FoodWeight;
                 case ObjKind.StoneCache: return o.Units * GameConfig.WeightOf(Item.Stones);
                 case ObjKind.BranchGroup: return o.Units * GameConfig.WeightOf(Item.Branches);
                 case ObjKind.BoughGroup: return o.Units * GameConfig.WeightOf(Item.Boughs);
@@ -347,8 +420,8 @@ namespace DalnyRubezh
                 {
                     switch (o.Kind)
                     {
-                        case ObjKind.BerryBush: AddFood(s, GameConfig.BerriesPerAdultDay / GameConfig.WorkDayHours * GameConfig.BushManHours * SeasonGatherMult * Map.YieldAt(o.Pos)); break;
-                        case ObjKind.RootPlant: AddFood(s, GameConfig.RootPortions * SeasonGatherMult * Map.YieldAt(o.Pos)); break;
+                        case ObjKind.BerryBush:
+                        case ObjKind.RootPlant: AddFood(s,PlantYield(o)); break;
                         case ObjKind.StoneCache: AddCarry(s, Item.Stones, o.Units); break;
                         case ObjKind.BranchGroup: AddCarry(s, Item.Branches, o.Units); break;
                         case ObjKind.BoughGroup: AddCarry(s, Item.Boughs, o.Units); break;
@@ -357,6 +430,8 @@ namespace DalnyRubezh
                     }
                     o.Depleted = true;
                     if (o.Kind == ObjKind.BerryBush || o.Kind == ObjKind.RootPlant) o.RegrowDay = Cal.DayIndex + GameConfig.BushRegrowDays;
+                    if(SeasonalSupplies && (o.Kind==ObjKind.BranchGroup || o.Kind==ObjKind.BoughGroup))
+                        o.RegrowDay=Cal.DayIndex+(o.Kind==ObjKind.BranchGroup?5:8);
                     Contact(s, o);
                     RecordSkill(SkillId.Gathering);
                     s.Skill[0] = Mathf.Min(1f, s.Skill[0] + 0.01f);
@@ -371,6 +446,8 @@ namespace DalnyRubezh
                 if (nxt != null && s.CarryWeight + ObjWeight(nxt) > CarryCap(s)) nxt = null;
             }
             if(s.CarryFood>=1 && FoodDays<1f)nxt=null;
+            if(SeasonalSupplies && s.Carrying && ((s.CarryFood>0 && s.CarryFood+Camp.Food.Total>=3*DailyRation) ||
+                Cal.HourOfDay>=Cal.Dusk-1 || (Camp.Get(Item.Branches)<8 && s.Carry.ContainsKey(Item.Branches))))nxt=null;
             if (nxt != null && BeginGather(s, t, nxt)) return;
             if (s.Carrying) StartDeliver(s);
             else { ReleaseJob(s); s.State = SState.Idle; s.Next = Arrive.None; }
@@ -380,7 +457,7 @@ namespace DalnyRubezh
         {
             if (!s.Carrying) { ReleaseJob(s); s.State = SState.Idle; s.Next = Arrive.None; return; }
             if (s.Target != null) { if (s.Target.ClaimedBy == s.Id) s.Target.ClaimedBy = -1; s.Target = null; }
-            s.Activity = "Несёт в лагерь";
+            s.Activity = s.WaterLoad>0?"Несёт воду в лагерь":"Несёт в лагерь";
             if (!StartWalk(s, Camp.Pos + RingOffset(s.Id, 1.5f, 0.2f), Arrive.Deliver))
             { s.Pos = Camp.Pos; s.State = SState.Working; s.Next = Arrive.Deliver; s.WorkLeft = 1f; }
         }
@@ -388,6 +465,10 @@ namespace DalnyRubezh
         void FinishDeliver(Settler s)
         {
             var t = s.Task;
+            if(s.WaterLoad>0){
+                StoredWater=Mathf.Min(WaterCapacity,StoredWater+s.WaterLoad);
+                s.WaterLoad=0;
+            }
             if (s.CarryFood > 0.001f)
             {
                 Camp.Food.Add(s.CarryFoodType, s.CarryFood, s.CarryFoodDay);
@@ -480,14 +561,19 @@ namespace DalnyRubezh
         {
             switch (s.Next)
             {
-                case Arrive.Fish: s.State=SState.Working;s.WorkLeft=WinterFishing?60:120;s.Activity="Ловит рыбу";break;
-                case Arrive.Craft: s.State=SState.Working; s.Activity="Мастерит: "+(Queue.Count>0?Tools[Queue[0]].Name:""); break;
+                case Arrive.Fish: s.State=SState.Working;s.WorkLeft=FishMinutes;s.Activity="Ловит рыбу";break;
+                case Arrive.Craft: s.State=SState.Working; s.Activity="Мастерит: "+(Queue.Count>0?Craftables[Queue[0]].Name:""); break;
                 case Arrive.Gather: ArriveGather(s); break;
                 case Arrive.Deliver: s.State = SState.Working; s.WorkLeft = 1f; s.Activity = "Складывает в запас"; break;
                 case Arrive.HuntHome: s.State = SState.Working; s.Next = Arrive.Deliver; s.WorkLeft = 1f; s.Activity = "Приносит добычу"; break;
                 case Arrive.Drink:
                     s.Drank[Cal.HourOfDay < 12f ? 0 : 1] = true; s.HalfMissed = 0;
-                    s.State = SState.Idle; s.Next = Arrive.None; s.Activity = "Пьёт воду"; s.Blocker = null; break;
+                    s.State = SState.Idle; s.Next = Arrive.None; s.Activity = "Пьёт воду"; s.Blocker = null;
+                    if(s.WaterLoad<0){
+                        s.WaterLoad=BowlPortions;
+                        StartDeliver(s);
+                    }
+                    break;
                 case Arrive.Scout:
                     s.State = SState.Working; s.WorkLeft = GameConfig.ScoutSurveyMinutes; s.Activity = "Осматривает местность";
                     float sight=GameConfig.VisionScout*1.5f; if(Cal.IsNight && Stock[3]>0){Stock[3]--;sight*=1.5f;} Map.Reveal(s.Pos, sight); OnExplored(s.Pos, sight);
@@ -603,7 +689,7 @@ namespace DalnyRubezh
         {
             var f = Campfire; if (f == null) return false;
             if (!StartWalk(s, f.Pos + new Vector2(1.5f, 0f), Arrive.Fuel)) return false;
-            s.Activity = "Несёт ветки к костру";
+            s.Activity = SpareBrush>0 && Camp.Get(Item.Branches)<1f?"Несёт хворост к костру":CanSplitLog && Camp.Get(Item.Branches)<1f?"Несёт бревно к костру":"Несёт ветки к костру";
             return true;
         }
 
@@ -612,6 +698,14 @@ namespace DalnyRubezh
             var f = Campfire;
             if (f != null)
             {
+                if(f.Fuel<FuelRefillBelow && Camp.Get(Item.Branches)<1f && SpareBrush>0){
+                    int bundles=Mathf.Min(4,SpareBrush);
+                    if(Camp.Take(Item.Boughs,bundles))Camp.Add(Item.Branches,bundles*2);
+                }
+                if(f.Fuel<FuelRefillBelow && Camp.Get(Item.Branches)<1f && CanSplitLog && Camp.Take(Item.Logs,1)){
+                    Camp.Add(Item.Branches,8);
+                    Log(s.Nick+" расколол запасное бревно на 8 порций топлива.");
+                }
                 float add = Mathf.Min(FuelCapacity - f.Fuel, Camp.Get(Item.Branches));
                 if (add > 0.01f) { Camp.Take(Item.Branches, add); f.Fuel += add; Log(s.Nick + " подбросил в костёр " + add.ToString("0") + " веток."); }
             }
@@ -815,8 +909,33 @@ namespace DalnyRubezh
                 if (!t.Active) continue;
                 if (t.Kind == TaskKind.Hunt && !t.Resolved && !Map.CutOff(t.Focus) && t.WaitStart >= 0 &&
                     (Cal.Minutes - t.WaitStart >= GameConfig.HuntWaitMinutes || t.Present.Count >= GameConfig.HuntMaxHunters)) ResolveHunt(t);
-                if (slow && t.Kind == TaskKind.Gather && t.Workers.Count == 0 && !AnyAvailable(t) && !ZoneCut(t))
-                { CompleteTask(t, "Доступные ресурсы зоны закончились. Доставлено: " + DeliveredSummary(t) + ".", t.Focus); continue; }
+                if(t.Kind==TaskKind.Gather && t.Workers.Count==0){
+                    if(SeasonalSupplies && !slow && t.Status==TaskStatus.Waiting && t.Block!=null && !ZoneCut(t))continue;
+                    if(slow && !ZoneCut(t)){
+                        bool available=AnyAvailable(t);
+                        if(SeasonalSupplies){
+                            bool food=FoodDays>=3f,sticks=Camp.Get(Item.Branches)>=DailyFuel*4,brush=Camp.Get(Item.Boughs)>=24;
+                            bool waiting=false,ready=false;
+                            foreach(var o in t.Objs){
+                                if(!Map.IsExplored(o.Pos) || Map.CutOff(o.Pos))continue;
+                                if(o.Depleted){waiting|=o.RegrowDay>=0;continue;}
+                                if(HiddenGrass(o))continue;
+                                if(EnoughForNow(o.Kind,food,sticks,brush)){waiting=true;continue;}
+                                if(Recognized(o.Kind) || !TriedToday(o)){ready=true;break;}
+                            }
+                            if(waiting && !ready){
+                                t.Status=TaskStatus.Waiting;
+                                t.Block=available?"Запас пополнен":"Ожидает восстановления ресурсов";
+                                t.NextStep="Сбор возобновится автоматически.";
+                                continue;
+                            }
+                        }
+                        if(!available){
+                            CompleteTask(t,"Доступные ресурсы зоны закончились. Доставлено: "+DeliveredSummary(t)+".",t.Focus);
+                            continue;
+                        }
+                    }
+                }
                 RefreshStatus(t);
             }
             Tasks.RemoveAll(x => !x.Active);

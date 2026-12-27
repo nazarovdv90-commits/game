@@ -18,6 +18,8 @@ namespace DalnyRubezh
         public float WorkLeft;
         public WorkTask Task; public MapObject Target; public Building Site;
         public Dictionary<Item, float> Carry = new Dictionary<Item, float>();
+        // Negative means an empty vessel on the way to the shore.
+        public int WaterLoad;
         public float CarryFood; public FoodType CarryFoodType; public int CarryFoodDay;
         public float[] Skill = new float[5];   // сбор, строительство, разведка, охота, ремёсла/огонь
         public float[] Incl = new float[5];
@@ -36,7 +38,7 @@ namespace DalnyRubezh
         {
             get
             {
-                float w = CarryFood * GameConfig.FoodWeight;
+                float w = CarryFood * GameConfig.FoodWeight + Mathf.Max(0,WaterLoad);
                 foreach (var kv in Carry) w += kv.Value * GameConfig.WeightOf(kv.Key);
                 return w;
             }
@@ -51,6 +53,13 @@ namespace DalnyRubezh
         public int Priority = 1;            // 0 - пауза, 1 - средний, 2 - высокий
         public float Fuel; public bool Lit, OutAtNight;
         public List<int> Occupants = new List<int>();
+        public Quaternion Orientation => Quaternion.Euler(0, ((Id * 17) % 47) - 23, 0);
+        public Vector2 Entrance {
+            get {
+                var d = Orientation * Vector3.back;
+                return Pos + new Vector2(d.x, d.z) * (4f / GameConfig.CellMeters);
+            }
+        }
         public int Capacity { get { return Kind == BuildingKind.Shelter ? GameConfig.ShelterCapacity : 0; } }
     }
 
@@ -153,8 +162,8 @@ namespace DalnyRubezh
         public static readonly Recipe Waterskin = Make("waterskin", "Бурдюк", "Предварительно", false,
             "Изготовление бурдюков пока недоступно.",
             new RecipeItem(Item.Hide, 1), new RecipeItem(Item.Cord, 2));
-        public static readonly Recipe Shell = Make("shell", "Тара из панциря", "Предварительно", false,
-            "На карте пока нельзя собрать панцири.", new RecipeItem(Item.Shell, 1), new RecipeItem(Item.Cord, 1));
+        public static readonly Recipe Bowl = Make("shell", "Каменная чаша", "Предварительно", true, null,
+            new RecipeItem(Item.Stones, 3));
         public static readonly Recipe ShamanHut = Make("shaman", "Временное жилище шамана", "Предварительно", false,
             "В общине пока нет шамана.",
             new RecipeItem(Item.Logs, 8), new RecipeItem(Item.Boughs, 10), new RecipeItem(Item.Hide, 2), new RecipeItem(Item.Cord, 4));

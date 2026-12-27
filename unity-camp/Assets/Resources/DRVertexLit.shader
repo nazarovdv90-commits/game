@@ -27,8 +27,8 @@ Shader "DalnyRubezh/VertexColorLit"
             fixed4 _DR_FogColor;
             float4 _DR_FogRange;
 
-            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; fixed4 color : COLOR; };
-            struct v2f { float4 pos : SV_POSITION; fixed4 col : COLOR0; float3 wp:TEXCOORD0; };
+            struct appdata { float2 uv:TEXCOORD1; float4 vertex : POSITION; float3 normal : NORMAL; fixed4 color : COLOR; };
+            struct v2f { float4 pos : SV_POSITION; fixed4 col : COLOR0; float3 wp:TEXCOORD0; float2 grain:TEXCOORD1; };
 
             v2f vert (appdata v)
             {
@@ -40,7 +40,7 @@ Shader "DalnyRubezh/VertexColorLit"
                 fixed3 bc = v.color.rgb * _Color.rgb;
                 fixed3 c = bc * light + bc * _Glow * 1.5;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
-                o.wp=wp;float d = distance(wp, _WorldSpaceCameraPos);
+                o.grain=v.uv;o.wp=wp;float d = distance(wp, _WorldSpaceCameraPos);
                 float f = saturate((d - _DR_FogRange.x) / max(1.0, _DR_FogRange.y - _DR_FogRange.x));
                 c = lerp(c, _DR_FogColor.rgb, f * 0.85);
                 o.col = fixed4(c, v.color.a);
@@ -54,6 +54,10 @@ Shader "DalnyRubezh/VertexColorLit"
                 return lerp(lerp(hash2(b),hash2(b+float2(1,0)),u.x),lerp(hash2(b+float2(0,1)),hash2(b+1),u.x),u.y);
             }
             fixed4 frag (v2f i) : SV_Target {
+                if(dot(i.grain,i.grain)>0){
+                    float grain=.68*noise2(i.grain*47)+.32*noise2(i.grain*123);
+                    return float4(i.col.rgb*(.76+grain*.48),1);
+                }
                 float2 p=i.wp.xz;
                 float farFade=smoothstep(85,680,distance(i.wp,_WorldSpaceCameraPos));
                 float n=lerp(.42*noise2(p*.39)+.32*noise2(p*1.6)+.26*noise2(p*7),.32+.36*noise2(p*.043),farFade);

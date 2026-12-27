@@ -44,6 +44,10 @@ namespace DalnyRubezh
 
         public void Clear()
         {
+            ReleaseSkins();
+            if(grassBed)Destroy(grassBed);
+            foreach(var mesh in campMeshes)if(mesh)Destroy(mesh);
+            campMeshes.Clear();fieldVertices=null;fieldIndices=null;
             if(terrain)Destroy(terrain);
             if(treeTiles!=null) foreach(var tile in treeTiles)if(tile)Destroy(tile.GetComponent<MeshFilter>().sharedMesh);
             treeTiles=null;vcol=null;vnoise=null;
@@ -227,6 +231,37 @@ namespace DalnyRubezh
             }
         }
 
+        // Uneven whorls share the tile mesh, without an extra renderer per branch.
+        static void PineLayer(List<Vector3> v,List<Color> c,List<int> idx,Vector3 center,float radius,float height,Color leaf,float twist){
+            int tip=v.Count;
+            v.Add(center+Vector3.up*height);c.Add(leaf*1.18f);
+            for(int j=0;j<14;j++){
+                float a=j*Mathf.PI/7+twist;
+                float r=radius*((j&1)==0?1f:.61f)*(.95f+.13f*Mathf.Sin(3*a));
+                float y=height*((j&1)==0?-.04f:.17f)+.045f*height*Mathf.Cos(5*a);
+                v.Add(center+new Vector3(Mathf.Cos(a)*r,y,Mathf.Sin(a)*r));
+                c.Add(leaf*((j&1)==0?.93f:.62f));
+                idx.Add(tip);idx.Add(tip+1+(j+1)%14);idx.Add(tip+1+j);
+            }
+        }
+
+        // Two irregular rings give each cluster a rounded silhouette.
+        static void Crown(List<Vector3> v,List<Color> c,List<int> idx,Vector3 p,float r,float h,Color leaf,float twist){
+            int first=v.Count;
+            v.Add(p+Vector3.up*h);c.Add(leaf*1.19f);
+            v.Add(p-Vector3.up*h*.72f);c.Add(leaf*.61f);
+            for(int j=0;j<6;j++){
+                float a=twist+j*Mathf.PI/3;
+                var d=new Vector3(Mathf.Cos(a),0,Mathf.Sin(a))*r*(1+.12f*Mathf.Sin(a*3));
+                v.Add(p+d*.8f+Vector3.up*h*(.5f+.14f*Mathf.Cos(2*a)));c.Add(leaf*1.08f);
+                v.Add(p+d-Vector3.up*h*(.18f+.13f*Mathf.Sin(3*a)));c.Add(leaf*.8f);
+                int x=first+2+j*2,y=first+2+(j+1)%6*2;
+                idx.Add(first);idx.Add(y);idx.Add(x);
+                idx.Add(x);idx.Add(y);idx.Add(x+1);
+                idx.Add(y);idx.Add(y+1);idx.Add(x+1);
+                idx.Add(first+1);idx.Add(x+1);idx.Add(y+1);
+            }
+        }
         void BuildTrees()
         {
             int N = map.N; tileN = N / TileSize; treeTiles = new MeshRenderer[tileN * tileN];
@@ -254,33 +289,35 @@ namespace DalnyRubezh
                             if(local==Biome.Tundra)h*=.18f;
                             Color trunk=birch?new Color(.82f,.8f,.74f):new Color(.27f,.19f,.12f);
                             Color leaf=pine?new Color(.10f,.27f,.16f):tropic?new Color(.08f,.36f,.15f):umbrella?new Color(.46f,.48f,.17f):new Color(.36f,.52f,.20f);
+                            float twist=Mathf.Repeat(x*.728f+y*.141f,6.283185f);
                             Color lc=leaf*(.84f+(float)rng.NextDouble()*.32f);lc.a=1;
+                            lc=Color.Lerp(lc,new Color(.72f,.59f,.22f),(.5f+.5f*Mathf.Sin(twist))*(pine?.05f:.17f));
                             Cone(v,c,idx,w,h*.06f,h*(umbrella?.82f:.55f),trunk,4,false);
                             if(umbrella){
                                 Vector3 top=w+Vector3.up*h*.76f;
-                                Cone(v,c,idx,top,h*.54f,h*.18f,lc,9,false);
-                                Cone(v,c,idx,top,h*.54f,h*.13f,lc*.76f,9,true);
+                                Crown(v,c,idx,top,h*.55f,h*.18f,lc,twist);
+                                Crown(v,c,idx,top+new Vector3(Mathf.Cos(twist),.24f,Mathf.Sin(twist))*h*.27f,h*.29f,h*.16f,lc*1.12f,twist+1);
                             }
                             else if (pine)
-                                for (int lvl = 0; lvl < 3; lvl++)
-                                    Cone(v, c, idx, w + Vector3.up * (h * (0.12f + 0.22f * lvl)), h * 0.30f * (1f - 0.25f * lvl), h * 0.50f, lc, 6, false);
+                                for(int lvl=0;lvl<4;lvl++)
+                                    PineLayer(v,c,idx,w+new Vector3(.012f*lvl*Mathf.Sin(twist),.19f+.169f*lvl,.012f*lvl*Mathf.Cos(twist))*h,
+                                        h*.32f*(1-.186f*lvl),h*.36f,lc*(.84f+.11f*lvl),twist+lvl*.48f);
                             else
                             {
                                 Vector3 mid = w + Vector3.up * (h * 0.65f);
                                 float rr = h * (tropic ? 0.34f : 0.28f);
                                 for(int layer=0;layer<5;layer++){
-                                    float ang=layer*2.4f;
+                                    float ang=layer*2.4f+twist;
                                     var cp2=mid+new Vector3(Mathf.Cos(ang)*rr*.63f,(layer-2)*h*.073f,Mathf.Sin(ang)*rr*.63f);
                                     Color crown=lc*(.82f+layer*.095f);
-                                    Cone(v,c,idx,cp2,rr*.74f,h*.23f,crown,6,false);
-                                    Cone(v,c,idx,cp2,rr*.74f,h*.16f,crown*.83f,6,true);
+                                    Crown(v,c,idx,cp2,rr*.76f,h*.24f,crown,ang);
                                 }
-                                Cone(v,c,idx,mid,rr,h*.41f,lc,6,false);
-                                Cone(v, c, idx, mid, rr, h * 0.26f, lc * 0.85f, 6, true);
+                                Crown(v,c,idx,mid,rr,h*.41f,lc,twist);
                             }
                         }
                     if (v.Count == 0) continue;
                     var m = new Mesh { name = "Trees" };
+                    if(v.Count>65535)m.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
                     m.SetVertices(v); m.SetColors(c); m.SetTriangles(idx, 0); m.RecalculateNormals(); m.UploadMeshData(true);
                     var go = new GameObject("Trees_" + tx + "_" + ty); go.transform.SetParent(root, false);
                     go.AddComponent<MeshFilter>().sharedMesh = m;
@@ -369,15 +406,20 @@ namespace DalnyRubezh
             switch (o.Kind)
             {
                 case ObjKind.BerryBush:
-                    MeshUtil.Prim(PrimitiveType.Sphere, go.transform, new Color(0.18f, 0.32f, 0.14f), new Vector3(1.7f, 1.1f, 1.7f)).transform.localPosition = Vector3.up * 0.5f;
-                    for (int k = 0; k < 4; k++)
-                    {
-                        var b = MeshUtil.Prim(PrimitiveType.Sphere, go.transform, new Color(0.40f, 0.09f, 0.20f), Vector3.one * 0.35f);
-                        b.transform.localPosition = new Vector3((float)rnd.NextDouble() * 1.2f - 0.6f, 0.8f + (float)rnd.NextDouble() * 0.3f, (float)rnd.NextDouble() * 1.2f - 0.6f);
+                    for(int j=0;j<3;j++){
+                        float a=j*2.094f;
+                        float x=Mathf.Cos(a)*.41f,z=Mathf.Sin(a)*.41f;
+                        Oval(go.transform,j==0?Coat("607238"):Coat("3C632C"),x,.44f+j*.08f,z,1.08f,.96f,1.03f);
+                        Oval(go.transform,Coat("A32835"),x*1.56f,.82f+j*.08f,z*1.56f,.21f,.19f,.21f);
                     }
                     break;
                 case ObjKind.RootPlant:
-                    MeshUtil.Prim(PrimitiveType.Sphere, go.transform, new Color(0.45f, 0.5f, 0.3f), new Vector3(1.2f, 0.5f, 1.2f)).transform.localPosition = Vector3.up * 0.2f;
+                    Oval(go.transform,Coat("97834A"),0,.15f,0,.49f,.31f,.45f);
+                    for(int j=0;j<4;j++){
+                        float a=j*1.57f;
+                        Oval(go.transform,j%2==0?Coat("728643"):Coat("577736"),.27f*Mathf.Sin(a),.31f,.27f*Mathf.Cos(a),.22f,.79f,.13f)
+                            .localRotation=Quaternion.Euler(58,j*90,0);
+                    }
                     break;
                 case ObjKind.StoneCache:
                     for (int k = 0; k < 3; k++)
@@ -454,6 +496,45 @@ namespace DalnyRubezh
         }
 
         // ================= Жители и постройки =================
+        Mesh grassBed;
+        Transform MakeBed(Transform parent){
+            if(!grassBed){
+                var verts=new List<Vector3>();
+                var colors=new List<Color>();
+                var tris=new List<int>();
+                var random=new System.Random(35);
+                float R()=>(float)random.NextDouble();
+                // Bundles of dry grass, with uneven ends and two transverse ties.
+                void Bundle(Vector3 centre,Vector3 length,Vector3 width,float height,Color col){
+                    int n=verts.Count;
+                    for(int i=-1;i<=1;i+=2){
+                        var end=centre+i*length;
+                        verts.Add(end-width);verts.Add(end+Vector3.up*height);verts.Add(end+width);
+                        colors.Add(col*.78f);colors.Add(col);colors.Add(col*.84f);
+                    }
+                    for(int i=0;i<2;i++){
+                        int k=n+i;
+                        tris.AddRange(new[]{k,k+3,k+1,k+1,k+3,k+4});
+                    }
+                }
+                for(int i=0;i<40;i++){
+                    var mid=new Vector3((i-19.5f)*.025f,.012f,-.09f+.07f*R());
+                    Bundle(mid,new Vector3(.012f*(R()-.5f),0,1.14f+.083f*R()),Vector3.right*.022f,
+                        .068f+.038f*R(),Color.Lerp(Coat("917232"),Coat("F3D488"),R()));
+                }
+                for(int i=-1;i<=1;i+=2)
+                    Bundle(new Vector3(0,.098f,i*.84f),Vector3.right*.51f,Vector3.back*.026f,.022f,Coat("79532A"));
+                grassBed=new Mesh{name="Grass bedding"};
+                grassBed.SetVertices(verts);grassBed.SetColors(colors);grassBed.SetTriangles(tris,0);
+                grassBed.RecalculateNormals();
+            }
+            var mat=Joint(parent,"Grass bed",new Vector3(0,1,-.365f));
+            mat.localRotation=Quaternion.Euler(90,0,0);
+            mat.gameObject.AddComponent<MeshFilter>().sharedMesh=grassBed;
+            mat.gameObject.AddComponent<MeshRenderer>().sharedMaterial=MaterialFactory.Solid(Color.white,.17f);
+            return mat;
+        }
+
         void UpdateSettlers()
         {
             var ctrl=GetComponent<GameController>();float frame=ctrl.FrameFraction;
@@ -463,13 +544,16 @@ namespace DalnyRubezh
                 GameObject go;
                 if (!s.Alive) { if (setGO.TryGetValue(s.Id, out go) && go != null) { Destroy(go); setGO.Remove(s.Id); walkers.Remove(s.Id); } continue; }
                 bool child = sim.IsChild(s);
-                if (!setGO.TryGetValue(s.Id, out go) || go == null)
+                if (!setGO.TryGetValue(s.Id, out go) || go == null || walkers[s.Id].child!=child)
                 {
+                    if(go)Destroy(go);
                     go = new GameObject("Settler_" + s.Nick); go.transform.SetParent(root, false);
-                    walkers[s.Id]=Figure(go.transform,s.Id);
+                    walkers[s.Id]=DressResident(go.transform,s,child);
                     setGO[s.Id] = go;
                 }
-                go.transform.localScale = Vector3.one * ModelScale(child);
+                bool sleeping=s.State==SState.Sleeping;
+                var home=sleeping?BedFor(s):null;
+                go.transform.localScale=Vector3.one*(home==null?ModelScale(child):child?.76f:.97f);
                 Vector2 drawn=VisibleCell(s);
                 var rig=walkers[s.Id];
                 var tick=s.HasPrevious?s.Pos-s.VisualPrevious:Vector2.zero;
@@ -484,19 +568,28 @@ namespace DalnyRubezh
                 bool walking=s.State==SState.Walking && tick.sqrMagnitude>0;
                 if(walking)rig.phase=Mathf.Repeat(rig.phase+travelled*Mathf.PI/(.82f*scale),2*Mathf.PI);
                 float swing=walking?Mathf.Sin(rig.phase):0;
-                for(int side=0;side<2;side++){
-                    float stride=(side==0?1:-1)*swing;
-                    rig.legs[side].localRotation=Quaternion.Euler(30*stride,0,0);
-                    rig.arms[side].localRotation=Quaternion.Euler(-22*stride,0,0);
+                for(int j=0;j<2;j++){
+                    float lift=walking?Mathf.Max(0,(j==0?-1:1)*Mathf.Cos(rig.phase)):0;
+                    rig.knees[j].localRotation=Quaternion.Euler(32*lift,0,0);
                 }
-                bool sleeping=s.State==SState.Sleeping;
+                PoseResident(rig,s,swing,(sim.Book.ticks+frame)*.25f);
+                if(sleeping){
+                    if(!rig.mat)rig.mat=MakeBed(go.transform);
+                    rig.mat.localScale=new Vector3(home==null?1.31f:1,1,1);
+                }
+                if(rig.mat && rig.mat.gameObject.activeSelf!=sleeping)rig.mat.gameObject.SetActive(sleeping);
                 if(rig.shadow.gameObject.activeSelf==sleeping)rig.shadow.gameObject.SetActive(!sleeping);
                 Vector2 toward=anchors[s.Id]-drawn;
                 if(s.State==SState.Working && toward.sqrMagnitude>.001f)
                     rig.facing=Quaternion.LookRotation(new Vector3(toward.x,0,toward.y));
-                Vector3 p=map.ToWorld(drawn)+Vector3.up*(sleeping?.25f*scale:.025f);
-                if(sleeping)p-=rig.facing*Vector3.forward*scale;
-                go.transform.SetPositionAndRotation(p,sleeping?rig.facing*Quaternion.Euler(90,0,0):rig.facing);
+                Vector3 p=map.ToWorld(drawn);
+                var rotation=rig.facing;
+                if(sleeping){
+                    if(home!=null)p.y=map.ToWorld(home.Pos).y;
+                    rotation=(home!=null?home.Orientation:rig.facing)*Quaternion.Euler(-90,0,0);
+                    p+=Vector3.up*(.365f*scale)-rotation*Vector3.up*scale;
+                }else p.y+=.025f;
+                go.transform.SetPositionAndRotation(p,rotation);
             }
         }
 
@@ -511,15 +604,7 @@ namespace DalnyRubezh
                     go.transform.position = map.ToWorld(b.Pos);
                     if (b.Kind == BuildingKind.Shelter)
                     {
-                        var cone = MeshUtil.ConeGO(go.transform, new Color(0.38f, 0.28f, 0.18f), 2.8f, 3.0f); cone.name = "Tent";
-                        var door = MeshUtil.Prim(PrimitiveType.Cube, go.transform, new Color(0.08f, 0.06f, 0.05f), new Vector3(0.9f, 1.4f, 0.2f));
-                        door.transform.localPosition = new Vector3(0, 0.7f, -2.3f);
-                        door.transform.localRotation=Quaternion.Euler(38,0,0);
-                        for(int j=0;j<10;j++){
-                            float a=2*Mathf.PI*j/10;
-                            var pole=Piece(go.transform,PrimitiveType.Cylinder,new Color(.35f,.2f,.09f),new Vector3(Mathf.Sin(a)*1.21f,1.88f,Mathf.Cos(a)*1.21f),new Vector3(.135f,2.7f,.135f));
-                            pole.localRotation=Quaternion.LookRotation(new Vector3(-Mathf.Sin(a),0,-Mathf.Cos(a)))*Quaternion.Euler(42,0,0);
-                        }
+                        DressShelter(go.transform,b);
                     }
                     else
                     {
@@ -529,9 +614,19 @@ namespace DalnyRubezh
                             var st = MeshUtil.Prim(PrimitiveType.Sphere, go.transform, new Color(0.45f, 0.45f, 0.43f), new Vector3(0.55f, 0.4f, 0.5f));
                             st.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.9f, 0.15f, Mathf.Sin(a) * 0.9f);
                         }
-                        var flame = MeshUtil.ConeGO(go.transform, new Color(1f, 0.55f, 0.15f), 0.55f, 1.3f, 1f); flame.name = "Flame";
-                        flame.transform.localPosition = Vector3.up * 0.1f;
-                        MeshUtil.Prim(PrimitiveType.Cylinder, go.transform, new Color(0.25f, 0.17f, 0.1f), new Vector3(0.18f, 0.5f, 0.18f)).transform.localPosition = Vector3.up * 0.15f;
+                        for(int j=0;j<3;j++){
+                            Vector3 d=Quaternion.Euler(0,j*60,0)*Vector3.forward*.73f;
+                            Vector3 y=Vector3.up*(.14f+.095f*j);
+                            Bone(go.transform,Coat("4C301D"),y-d,y+d,.185f);
+                        }
+                        var flame=Joint(go.transform,"Flame",Vector3.up*.21f);
+                        for(int j=0;j<6;j++){
+                            float a=j*1.2566f;
+                            float r=j==5?0:.54f;
+                            var tongue=MeshUtil.ConeGO(flame,j==5?Coat("FFDA69"):Coat("E65516"),j==5?.61f:.4f,j==5?1:.52f+.12f*(j%3),.69f);
+                            tongue.transform.localPosition=new Vector3(r*Mathf.Cos(a),0,r*Mathf.Sin(a));
+                            tongue.transform.localRotation=Quaternion.Euler(9*Mathf.Sin(a),0,-13*Mathf.Cos(a));
+                        }
                     }
                     bldGO[b.Id] = go;
                 }
@@ -541,7 +636,7 @@ namespace DalnyRubezh
                     if (tent != null)
                     {
                         float k = b.Done ? 1f : 0.25f + 0.75f * b.Progress;
-                        tent.localScale = new Vector3(2.8f, 3.0f * k, 2.8f);
+                        tent.localScale = new Vector3(1,k,1);
                     }
                 }
                 else
@@ -632,7 +727,7 @@ namespace DalnyRubezh
                 exploredSeen = map.ExploredVersion; recolorNow = false; recolorCd = 0.4f;
                 Recolor(); UpdateTreeTiles();
             }
-            UpdateObjects(); UpdateSettlers(); UpdateBuildings(); UpdateHerds(); UpdateAnimals(); UpdateZone();
+            UpdateObjects(); UpdateSettlers(); ClearBuildingGround(); UpdateBuildings(); UpdateHerds(); UpdateAnimals(); UpdateZone();
 
             if (GhostRecipe != lastGhostRecipe || GhostValid != lastGhostValid || GhostCell != lastGhostCell)
             { lastGhostRecipe = GhostRecipe; lastGhostValid = GhostValid; lastGhostCell = GhostCell; UpdateGhost(); }

@@ -42,7 +42,7 @@ namespace DalnyRubezh {
                 case "fish":sim.ToggleFish();break;
                 case "continue":sim.ContinueCamp();break;
                 case "brush":sim.AdoptBrush();break;
-                case "craft":sim.OrderTool(GameSim.Tools[o.id]);break;
+                case "craft":sim.OrderTool(GameSim.Craftables[o.id]);break;
                 default:throw new InvalidDataException();
             }
             if(err!=null)throw new InvalidDataException(err);
@@ -57,10 +57,17 @@ namespace DalnyRubezh {
     public bool Fishing, Endurance;
     public void ContinueCamp(){Endurance=true;Result=Outcome.Playing;Record(new Order{kind="continue"});}
     public void ToggleFish(){Fishing=!Fishing;Record(new Order{kind="fish"});}
+    public bool AdaptiveFishing=>Book.version>=13;
+    public int FishMinutes=>WinterFishing?60:AdaptiveFishing?90:120;
+    public int FishPortions=>WinterFishing?8:AdaptiveFishing?6:2;
     bool TryFish(Settler s){
         Vector2 bank;
         if(!Fishing||Weather==Weather.Storm||!Map.NearestKnownShore(Camp.Pos,out bank))return false;
         int slots=WinterFishing?2:1;
+        if(AdaptiveFishing){
+            if(FoodDays>=2.5f)return false;
+            slots=FoodDays<1f?3:FoodDays<2f?2:1;
+        }
         foreach(var x in Settlers)
             if(x.Alive && x.Next==Arrive.Fish && (x.State==SState.Walking || x.State==SState.Working) && --slots==0)return false;
         if(!StartWalk(s,bank,Arrive.Fish))return false;
@@ -70,11 +77,11 @@ namespace DalnyRubezh {
         s.State=SState.Idle;s.Next=Arrive.None;
         if(Weather==Weather.Storm){Notify("Буря сорвала рыбалку.");return;}
         double risk=rng.NextDouble();
-        if(risk<.001){Kill(s,"погиб на рыбалке",true);return;}
+        if(risk<(AdaptiveFishing?.00015:.001)){Kill(s,"погиб на рыбалке",true);return;}
         if(risk<.006){s.InjuredUntilDay=Cal.DayIndex+2;Notify(s.Nick+" получил травму на берегу.");return;}
-        double chance=WinterFishing?(Stock[1]>0?.70:.50):(Stock[1]>0?.35:.20);
+        double chance=WinterFishing?(Stock[1]>0?.70:.50):AdaptiveFishing?(Stock[1]>0?.62:.44):(Stock[1]>0?.35:.20);
         if(rng.NextDouble()<chance){
-            s.CarryFoodType=FoodType.RawFish;s.CarryFoodDay=Cal.DayIndex;s.CarryFood=WinterFishing?8:2;
+            s.CarryFoodType=FoodType.RawFish;s.CarryFoodDay=Cal.DayIndex;s.CarryFood=FishPortions;
             StartDeliver(s);Log(s.Nick+" несёт в лагерь рыбу.");
         } else Log(s.Nick+" вернулся без улова.");
     }
@@ -88,11 +95,24 @@ namespace DalnyRubezh {
     }
     public void ChangeSpoilage(bool on){if(on==SpoilageEnabled)return;SpoilageEnabled=on;Record(new Order{kind="spoil",value=on?1:0});}
     public static readonly Recipe[] Tools={Recipe.Knife,Recipe.Spear,Recipe.Axe,Recipe.Torch};
-    public int[] Stock=new int[4];
+    // Keep saved craft indices 0..3 unchanged. Vessels appear in the camp menu.
+    public static readonly Recipe[] Craftables={Recipe.Knife,Recipe.Spear,Recipe.Axe,Recipe.Torch,Recipe.Bowl};
+    public int[] Stock=new int[Craftables.Length];
+    public int StoredWater {get;private set;}
+    public const int BowlPortions=2;
+    public int WaterCapacity=>Stock[4]*BowlPortions;
+    public int DrinksFromCamp {get;private set;}
+    bool EmptyBowlAvailable(){
+        int free=WaterCapacity-StoredWater;
+        if(free<BowlPortions)return false;
+        foreach(var resident in Settlers)
+            if(resident.Alive && resident.WaterLoad!=0)free-=BowlPortions;
+        return free>=BowlPortions;
+    }
     public List<int> Queue=new List<int>();
     float labor;
     public void OrderTool(Recipe r){
-        int i=Array.IndexOf(Tools,r);
+        int i=Array.IndexOf(Craftables,r);
         if(i<0||Missing(r).Count!=0)return;
         foreach(var it in Materials(r))Camp.Take(it.Item,it.Qty);
         Queue.Add(i);
@@ -107,8 +127,8 @@ namespace DalnyRubezh {
     void Craft(Settler s,float dt){
         if(Queue.Count>0){
             int i=Queue[0];labor+=dt*WorkSpeed(s,false);s.WorkedMin+=dt;
-            if(labor<60*(i==0?2:i==1?3:i==2?4:1))return;
-            labor=0;Stock[i]++;Queue.RemoveAt(0);Notify("Готово: "+Tools[i].Name);
+            if(labor<60*(i==0?2:i==1?3:i==2?4:i==4?3:1))return;
+            labor=0;Stock[i]++;Queue.RemoveAt(0);Notify("Готово: "+Craftables[i].Name);
         }
         s.State=SState.Idle;s.Next=Arrive.None;
     }

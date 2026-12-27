@@ -394,11 +394,16 @@ namespace DalnyRubezh
             float days = sim.FoodDays;
             Txt(ix, iw, "Пища: " + sim.Camp.Food.Total.ToString("0.#") + " порц. — хватит на " + days.ToString("0.0") + " дн.", days < 1.5f ? warn : lbl);
             Txt(ix, iw, "Рацион в сутки: " + sim.DailyRation.ToString("0") + " · резерв к испытанию: " + sim.Reserve.ToString("0") + " · ориентир добычи на 22 дня: " + GameSim.FoodTargetWithLoss(alive).ToString("0"), tiny);
-            Txt(ix, iw, sim.Map.WaterKnown ? "Вода: источник известен, жители ходят к нему сами" : "Вода: источник не найден — нужна разведка", sim.Map.WaterKnown ? good : warn);
+            Txt(ix, iw, sim.WaterCapacity>0 ? $"Вода в лагере — {sim.StoredWater}/{sim.WaterCapacity} порц. · "+(sim.Map.WaterKnown?"берег разведан":"нужна разведка") : sim.Map.WaterKnown ? "Вода: источник известен, жители ходят к нему сами" : "Вода: источник не найден — нужна разведка", sim.Map.WaterKnown ? good : warn);
             string tc = sim.Temp == TempClass.Cold ? "холодно" : sim.Temp == TempClass.Hot ? "жарко" : "умеренно";
-            Txt(ix, iw, "Климат сейчас: " + tc + " · сбор растительной пищи ×" + (sim.SeasonGatherMult * sim.WeatherGatherMult).ToString("0.00"), tiny);
+            if(sim.SeasonalSupplies)Txt(ix,iw,"Климат — "+tc+" · урожай ягод ×"+sim.SeasonGatherMult.ToString("0.00")+" · скорость сбора ×"+sim.WeatherGatherMult.ToString("0.00"),tiny);
+            else Txt(ix, iw, "Климат сейчас: " + tc + " · сбор растительной пищи ×" + (sim.SeasonGatherMult * sim.WeatherGatherMult).ToString("0.00"), tiny);
             var fire = sim.Campfire;
-            if (fire != null) Txt(ix, iw, "Костёр: топлива " + fire.Fuel.ToString("0.0") + (fire.Lit ? " (горит)" : " (не горит)"), small);
+            if(fire!=null && sim.SeasonalSupplies){
+                float fuelDays=sim.AvailableFuel/sim.DailyFuel;
+                Txt(ix,iw,(fire.Lit?"Костёр горит":"Костёр не горит")+" · в очаге "+fire.Fuel.ToString("0.0")+" · всего на ≈ "+fuelDays.ToString("0.0")+" дн.",fuelDays<2?warn:small);
+            }
+            else if (fire != null) Txt(ix, iw, "Костёр: топлива " + fire.Fuel.ToString("0.0") + (fire.Lit ? " (горит)" : " (не горит)"), small);
             cy += 4f;
 
             inkShadow=false;
@@ -455,8 +460,8 @@ namespace DalnyRubezh
             else { menu = menu == Menu.Hunt ? Menu.None : Menu.Hunt; c.EndTool(); }
         }
 
-        static readonly Recipe[] structures={Recipe.Shelter,Recipe.Campfire,Recipe.Waterskin,Recipe.Shell,Recipe.ShamanHut};
-        static readonly string[] structureNames={"Укрытие","Костёр","Бурдюк","Панцирь","Хижина"};
+        static readonly Recipe[] structures={Recipe.Shelter,Recipe.Campfire,Recipe.Waterskin,Recipe.Bowl,Recipe.ShamanHut};
+        static readonly string[] structureNames={"Укрытие","Костёр","Бурдюк","Чаша","Хижина"};
         const float recipeWidth=86,recipeHeight=68;
         Rect RecipeRect(int index,int count)=>new Rect((W-count*recipeWidth)*.5f+index*recipeWidth,
             commandTop-10-recipeHeight,recipeWidth,recipeHeight);
@@ -503,7 +508,7 @@ namespace DalnyRubezh
         void OnRecipe(Recipe r, bool ready)
         {
             menu = Menu.None;
-            if(ready && Array.IndexOf(GameSim.Tools,r)>=0){c.Sim.OrderTool(r);return;}
+            if(ready && Array.IndexOf(GameSim.Craftables,r)>=0){c.Sim.OrderTool(r);return;}
             if (ready) { c.BeginTool(Tool.Place, r); return; }
             c.ReqRecipe = r; c.InfoTitle = null; c.Overlay = Overlay.Requirements;
         }
@@ -515,7 +520,13 @@ namespace DalnyRubezh
             float rowH = 40f, w = 360f; int n = Mathf.Max(1, herds.Count)+1;
             float hh = n * rowH + 8f; var area = new Rect(x - w*.5f, barY - 14f - hh, w, hh); Panel(area); Block(area);
             Vector2 shore;bool known=sim.Map.NearestKnownShore(sim.Camp.Pos,out shore);
-            if(Btn(new Rect(area.x+4,area.yMax-rowH-4,w-8,rowH-2),sim.Fishing?"Завершить рыбалку":known?(sim.WinterFishing?"Зимняя рыбалка   ·   1 ч":"Ловить рыбу у берега   ·   2 ч"):"Рыбалка   ·   разведайте берег",known||sim.Fishing)){sim.ToggleFish();menu=Menu.None;c.ShowToast(sim.Fishing?(sim.WinterFishing?"До двух рыбаков. Удачный улов даёт 8 порций.":"Рыбалка начнётся, когда освободится взрослый."):"Новых выходов на рыбалку не будет.");}
+            string fishingLabel=sim.WinterFishing?"Зимняя рыбалка   ·   1 ч":sim.AdaptiveFishing?"Рыбалка   ·   1 ч 30 мин":"Ловить рыбу у берега   ·   2 ч";
+            if(Btn(new Rect(area.x+4,area.yMax-rowH-4,w-8,rowH-2),sim.Fishing?"Завершить рыбалку":known?fishingLabel:"Рыбалка   ·   разведайте берег",known||sim.Fishing)){
+                sim.ToggleFish();menu=Menu.None;
+                string message=sim.AdaptiveFishing?$"До трёх рыбаков. Улов — {sim.FishPortions} порц. При запасе на 2,5 дня ловля приостановится.":
+                    sim.WinterFishing?"До двух рыбаков. Удачный улов даёт 8 порций.":"Рыбалка начнётся, когда освободится взрослый.";
+                c.ShowToast(sim.Fishing?message:"Новых выходов на рыбалку не будет.");
+            }
             if (herds.Count == 0)
             {
                 var rr = new Rect(area.x + 4f, area.y + 4f, w - 8f, rowH - 2f);
@@ -582,7 +593,7 @@ namespace DalnyRubezh
             else
             {
                 Txt(x, w, b.Done ? "Костёр" : "Костёр закладывается (" + Mathf.RoundToInt(b.Progress * 100f) + "%)", bold);
-                if (b.Done) Txt(x, w, "Топлива: " + b.Fuel.ToString("0.0") + " веток · " + (b.Lit ? "горит" : "не горит") + ". Топливо подбрасывают жители, пока есть ветки в запасе.", lbl);
+                if (b.Done) Txt(x, w, "Топлива: " + b.Fuel.ToString("0.0") + " веток · " + (b.Lit ? "горит" : "не горит") + (sim.SeasonalSupplies?". Когда жилья хватает, в ход идут хворост и брёвна. В запасе оставляют 6 связок и 2 бревна.":sim.Book.version>=13?". Когда все обеспечены жильём и кончаются ветки, жители колют брёвна. Два оставляют в запасе.":". Топливо подбрасывают жители, пока есть ветки в запасе."), lbl);
             }
         }
 

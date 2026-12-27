@@ -67,7 +67,8 @@ namespace DalnyRubezh
             g.Log("Община из " + g.Settlers.Count + " жителей пришла на новое место. Регион: " + g.Clim.RegionName() + ".");
             g.OnExplored(g.Camp.Pos, GameConfig.StartVision);
             g.Meal(true);
-            if(g.WinterStart) g.Notify("Мяса взяли на четыре дня. Включите рыбалку в меню охоты.");
+            if(g.SeasonalSupplies && g.WinterStart)g.Notify("Мяса на четыре дня. Отметьте коренья, ветки и хворост. Дополните сбор рыбалкой или охотой.");
+            else if(g.WinterStart) g.Notify("Мяса взяли на четыре дня. Включите рыбалку в меню охоты.");
             g.ForecastWarnings();
             return g;
         }
@@ -137,6 +138,11 @@ namespace DalnyRubezh
             int d = Cal.DayIndex - s.PostpartumDay; return d >= 90 ? -1 : d;
         }
         bool WinterStart => Book.version>=12 && Setup.Biome==Biome.Tundra && Setup.StartSeason==SeasonId.Winter;
+        public bool SeasonalSupplies => Book.version>=15;
+        public float DailyFuel => GameConfig.NightFuelBranches +
+            (Temp==TempClass.Cold ? (24-Cal.NightHours)*GameConfig.BranchesPer5Hours/5f*(SeasonalSupplies?.25f:1f) : 0f);
+        public float AvailableFuel => (Campfire?.Fuel??0)+Camp.Get(Item.Branches)+
+            (ShelterCapacity>=Alive ? Mathf.Max(0,Camp.Get(Item.Logs)-2)*8+SpareBrush*2 : 0);
         public bool WinterFishing => Book.version>=12 && Setup.Biome==Biome.Tundra && Season==SeasonId.Winter;
         public float FoodDays { get { int n = Alive; return n == 0 ? 0f : Camp.Food.Total / (n * GameConfig.FoodPerDay); } }
         public float DailyRation { get { return Alive * GameConfig.FoodPerDay; } }
@@ -222,7 +228,7 @@ namespace DalnyRubezh
             if (f == null) return;
             f.Lit = f.Fuel > 0.001f && (Cal.IsNight || Temp == TempClass.Cold);
             if (!f.Lit) return;
-            float perHour = Cal.IsNight ? GameConfig.NightFuelBranches / Mathf.Max(1f, Cal.NightHours) : GameConfig.BranchesPer5Hours / 5f;
+            float perHour = Cal.IsNight ? GameConfig.NightFuelBranches / Mathf.Max(1f, Cal.NightHours) : GameConfig.BranchesPer5Hours / 5f * (SeasonalSupplies ? .25f : 1f);
             f.Fuel -= perHour * dt / 60f;
             if (f.Fuel <= 0f)
             {
@@ -247,7 +253,16 @@ namespace DalnyRubezh
         void Meal(bool morning)
         {
             int hungry = 0;
-            foreach (var s in Settlers)
+            var diners=Settlers;
+            if(Book.version>=13 && Camp.Food.Total<Alive){
+                // Order a copy only. Job assignment and replay depend on the original list.
+                diners=new List<Settler>(Settlers);
+                diners.Sort((a,b)=>{
+                    int missed=b.MealsMissed.CompareTo(a.MealsMissed);
+                    return missed!=0?missed:a.Id.CompareTo(b.Id);
+                });
+            }
+            foreach (var s in diners)
             {
                 if (!s.Alive) continue;
                 if (IsAway(s) && s.Provisions >= 0.99f) { s.Provisions -= 1f; s.MealsMissed = 0; continue; }
@@ -310,10 +325,16 @@ namespace DalnyRubezh
             foreach (var b in Camp.Buildings) b.OutAtNight = false;
         }
 
+        int nextFuelWarning;
         void ForecastWarnings()
         {
             if (!Map.WaterKnown && Cal.DayNumber >= 1)
                 Notify("Источник воды неизвестен. Отправьте разведку — без воды жители слабеют.", true);
+            if(SeasonalSupplies && Campfire!=null && AvailableFuel<DailyFuel*2 && Cal.DayIndex>=nextFuelWarning)
+            {
+                nextFuelWarning=Cal.DayIndex+2;
+                Notify("Топлива меньше чем на двое суток. Расширьте зону сбора веток и хвороста.",true);
+            }
             if (FoodDays < 1.5f && lastFoodWarnDay != Cal.DayIndex)
             {
                 lastFoodWarnDay = Cal.DayIndex;

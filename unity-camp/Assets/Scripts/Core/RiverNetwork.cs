@@ -5,7 +5,7 @@ namespace DalnyRubezh
 {
     public partial class WorldMap
     {
-        public const int CurrentVersion = 12;
+        public const int CurrentVersion = 15;
         bool headwaterLakes;
         bool VariedRivers;
         public string Waterscape { get; private set; }

@@ -52,6 +52,7 @@ namespace DalnyRubezh
             var name=plan==null?r.Name:plan.Name;
             IReadOnlyList<RecipeItem> items=plan!=null?plan.Shelter:r==Recipe.Shelter?r.Items:Materials(r);
             if (!r.Buildable) return r.UnavailableWhy;
+            if(r==Recipe.Bowl)return "Чашу изготавливают в лагере.";
             var miss = Missing(r,items);
             if (miss.Count > 0) return "Не хватает: " + string.Join("; ", miss.ToArray());
             string prob = PlacementProblem(pos);

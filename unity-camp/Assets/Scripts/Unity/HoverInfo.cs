@@ -65,7 +65,7 @@ namespace DalnyRubezh {
             case "shelter": return "Даёт ночлег четырём жителям.";
             case "campfire": return "Обогревает стоянку. Для поддержания огня нужны ветки.";
             case "waterskin": return "Кожаная ёмкость для переноски воды.";
-            case "shell": return "Сосуд из панциря для хранения воды.";
+            case "shell": return "Изготовление — 3 чел.-ч. Взрослые приносят с берега 2 порции воды. В лагере можно пить из запаса.";
             case "shaman": return "Отдельное укрытие для шамана общины.";
             case "knife": return "Позволяет снять шкуру с добычи после удачной охоты.";
             case "spear": return "Повышает шансы на успешную охоту.";
@@ -102,11 +102,12 @@ namespace DalnyRubezh {
             Panel(hint);cy=hint.y+10;Txt(hint.x+13,inner,name,title);Txt(hint.x+13,inner,desc,lbl);
             return;
         }
-        int tool=System.Array.IndexOf(GameSim.Tools,r);
+        int tool=System.Array.IndexOf(GameSim.Craftables,r);
         var costs=c.Sim.Materials(r);
         string heading=c.Sim.RecipeName(r);
         string line=RecipePurpose(r);
         if(tool>=0)line+="\nЗапас "+c.Sim.Stock[tool]+"   ·   В очереди "+c.Sim.Queue.FindAll(n=>n==tool).Count;
+        if(r==Recipe.Bowl)line+=$"\nВода в лагере — {c.Sim.StoredWater}/{c.Sim.WaterCapacity}";
         string note=!r.Buildable?"Недоступно":r.NeedFire&&!c.Sim.FireMastered?"Нужно освоить огонь":"";
         const float w=224;
         float h=24+title.CalcHeight(new GUIContent(heading),w)+small.CalcHeight(new GUIContent(line),w)+costs.Count*18+(note==""?0:19);
